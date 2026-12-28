@@ -1,18 +1,16 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import '../file_server_config.dart';
 
 class ResortImageHelper {
-  // In-memory cache mapping resort name or ID to list of resolved image URLs
-  static final Map<String, List<String>> _imageUrlsCache = {};
-
   /// Resolves relative or full network image URL to a valid server URL
   static String resolveUrl(String? url) {
     if (url == null || url.trim().isEmpty) return '';
     final trimmed = url.trim();
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('blob:') || trimmed.startsWith('file://') || trimmed.startsWith('data:')) {
       return trimmed;
     }
     if (trimmed.startsWith('/')) {
@@ -21,52 +19,24 @@ class ResortImageHelper {
     return '${FileServerConfig.fileServerUrl}/$trimmed';
   }
 
-  /// Dynamically fetches ALL available image URLs for a resort from DB property and File Server folder
-  static Future<List<String>> getResortImageUrls(Map<String, dynamic> resort) async {
-    final name = (resort['name'] ?? resort['resortName'] ?? '').toString().trim();
-    final id = (resort['id'] ?? resort['resortId'] ?? '').toString().trim();
+  /// Directly returns resolved image URLs for a resort from imageUrl property without making API calls
+  static List<String> getResortImageUrls(Map<String, dynamic> resort) {
     final dbUrl = (resort['imageUrl'] ?? '').toString().trim();
+    if (dbUrl.isEmpty) return [];
 
     final List<String> urls = [];
     final Set<String> seen = {};
 
-    void addUrl(String raw) {
-      final full = resolveUrl(raw);
+    for (final raw in dbUrl.split(',')) {
+      final trimmed = raw.trim();
+      // Ignore stale blob: URLs from previous browser sessions
+      if (trimmed.startsWith('blob:')) continue;
+      final full = resolveUrl(trimmed);
       if (full.isNotEmpty && !seen.contains(full)) {
         seen.add(full);
         urls.add(full);
       }
     }
-
-    if (dbUrl.isNotEmpty) {
-      addUrl(dbUrl);
-    }
-
-    // Check memory cache
-    if (urls.isNotEmpty && name.isNotEmpty && _imageUrlsCache.containsKey(name) && _imageUrlsCache[name]!.length > 1) {
-      return _imageUrlsCache[name]!;
-    }
-
-    // Query File Server folder (/api/files/resortimage/<identifier>)
-    final identifiers = {name, id}.where((s) => s.isNotEmpty).toList();
-    for (final identifier in identifiers) {
-      try {
-        final uri = Uri.parse('${FileServerConfig.fileServerUrl}/api/files/resortimage/${Uri.encodeComponent(identifier)}');
-        final res = await http.get(uri).timeout(const Duration(seconds: 4));
-        if (res.statusCode == 200) {
-          final body = jsonDecode(res.body);
-          if (body['success'] == true && body['data'] is List) {
-            for (final f in (body['data'] as List)) {
-              final relUrl = f['url']?.toString() ?? '/resortimage/$identifier/${f['fileName']}';
-              addUrl(relUrl);
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    if (name.isNotEmpty) _imageUrlsCache[name] = urls;
-    if (id.isNotEmpty) _imageUrlsCache[id] = urls;
 
     return urls;
   }
@@ -131,9 +101,9 @@ class _ResortImageWidgetState extends State<ResortImageWidget> {
     }
   }
 
-  Future<void> _loadImages() async {
+  void _loadImages() {
     _autoScrollTimer?.cancel();
-    final urls = await ResortImageHelper.getResortImageUrls(widget.resort);
+    final urls = ResortImageHelper.getResortImageUrls(widget.resort);
     if (!mounted) return;
 
     setState(() {

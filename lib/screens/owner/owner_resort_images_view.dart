@@ -192,8 +192,8 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
             }
           }
         }
-      } catch (_) {
-        // Continue querying next identifier or local state
+      } catch (e) {
+        debugPrint('Fetch images error for "$identifier": $e');
       }
     }
 
@@ -530,13 +530,13 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
     String activeFilter = 'Original';
     int activeTab = 0; // 0=Crop, 1=Rotate/Flip, 2=Filters
 
+    bool isUploading = false;
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setDialogState) {
-          bool isUploading = false;
-
           Future<void> handleUpload() async {
             final messenger = ScaffoldMessenger.of(context);
             final navigator = Navigator.of(dialogCtx);
@@ -585,7 +585,15 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
                   }
                 }
               }
-            } catch (_) {}
+            } catch (e) {
+              debugPrint('Upload error: $e');
+              setDialogState(() => isUploading = false);
+              messenger.showSnackBar(SnackBar(
+                content: Text('Upload failed: $e'),
+                backgroundColor: Colors.red,
+              ));
+              return;
+            }
 
             if (finalImageUrl.isEmpty) {
               finalImageUrl = '/resortimage/$selectedFolder/$uploadedFileName';

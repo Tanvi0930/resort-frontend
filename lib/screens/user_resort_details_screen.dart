@@ -1,212 +1,418 @@
 import 'package:flutter/material.dart';
 import '../widgets/resort_image_widget.dart';
+import '../utils/favorites_manager.dart';
 import 'booking_screen.dart';
 
-class UserResortDetailsScreen extends StatelessWidget {
+class UserResortDetailsScreen extends StatefulWidget {
   final dynamic resortData;
-
   const UserResortDetailsScreen({super.key, required this.resortData});
 
   @override
-  Widget build(BuildContext context) {
-    final String name = resortData['name'] ?? 'Resort Name';
-    final String location = resortData['location'] ?? 'Location';
-    final double price = (resortData['price'] ?? 0).toDouble();
-    final double rating = (resortData['rating'] ?? 4.5).toDouble();
-    final bool veg = resortData['veg'] ?? false;
-    final bool nonVeg = resortData['nonVeg'] ?? false;
-    final bool breakfast = resortData['breakfast'] ?? false;
-    final bool breaksnacks = resortData['breaksnacks'] ?? false;
-    final String category = resortData['category'] ?? '';
-    final int rooms = resortData['rooms'] ?? 0;
-    final int lockers = resortData['lockerNo'] ?? 0;
-    final String serviceOption = resortData['serviceOption'] ?? '';
+  State<UserResortDetailsScreen> createState() => _UserResortDetailsScreenState();
+}
 
-    final Map<String, dynamic> resortMap = resortData is Map<String, dynamic> 
-        ? resortData 
-        : Map<String, dynamic>.from(resortData as Map);
+class _UserResortDetailsScreenState extends State<UserResortDetailsScreen> {
+  bool _isFav = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final name = widget.resortData['name']?.toString() ?? '';
+    FavoritesManager.isFavorited(name).then((v) => setState(() => _isFav = v));
+  }
+
+  void _toggleFav() {
+    final name = widget.resortData['name']?.toString() ?? '';
+    FavoritesManager.toggleFavorite(name).then((v) => setState(() => _isFav = v));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = widget.resortData;
+    final String name = data['name'] ?? 'Resort Name';
+    final String location = data['location'] ?? 'Location';
+    final double adultPrice = ((data['adultPrice'] ?? data['price'] ?? 0) as num).toDouble();
+    final double childPrice = ((data['childPrice'] ?? (adultPrice * 0.5).roundToDouble()) as num).toDouble();
+    final double rating = (data['rating'] ?? 4.9).toDouble();
+    final int reviews = data['reviews'] ?? 312;
+    final bool veg = data['veg'] ?? false;
+    final bool nonVeg = data['nonVeg'] ?? false;
+    final bool breakfast = data['breakfast'] ?? false;
+    final bool breaksnacks = data['breaksnacks'] ?? false;
+    final String category = data['category'] ?? '';
+    final int rooms = data['rooms'] ?? 0;
+    final int lockers = data['lockerNo'] ?? 0;
+    final String serviceOption = data['serviceOption'] ?? '';
+    final String phone = data['phone'] ?? '';
+    final String email = data['email'] ?? '';
+
+    final resortMap = data is Map<String, dynamic> ? data : Map<String, dynamic>.from(data as Map);
+    final double sw = MediaQuery.of(context).size.width;
+    final double s = sw / 390; // baseline: 390px (Pixel 7)
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFAF8F5),
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            expandedHeight: 250.0,
-            floating: false,
-            pinned: true,
-            flexibleSpace: FlexibleSpaceBar(
-              background: ResortImageWidget(
-                resort: resortMap,
-                fit: BoxFit.cover,
-                height: 250,
-                width: double.infinity,
+      backgroundColor: const Color(0xFFF2F4F8),
+      body: Stack(
+        children: [
+          CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Stack(
+                  children: [
+                    ResortImageWidget(
+                      resort: resortMap,
+                      fit: BoxFit.cover,
+                      height: 260,
+                      width: double.infinity,
+                    ),
+                    // Back button
+                    Positioned(
+                      top: MediaQuery.of(context).padding.top + 8,
+                      left: 12,
+                      child: _circleButton(
+                        Icons.arrow_back,
+                        () => Navigator.pop(context),
+                      ),
+                    ),
+                    // Wishlist button
+                    Positioned(
+                      top: MediaQuery.of(context).padding.top + 8,
+                      right: 12,
+                      child: _circleButton(
+                        _isFav ? Icons.favorite : Icons.favorite_border,
+                        _toggleFav,
+                        iconColor: _isFav ? Colors.red : Colors.black87,
+                      ),
+                    ),
+                    // Photo counter
+                    Positioned(
+                      bottom: 12,
+                      right: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Text(
+                          '1 / 8 Photos',
+                          style: TextStyle(color: Colors.white, fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(20.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          name,
-                          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Color(0xFF1A1A1A)),
+                      // Category + Rating
+                      _card(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                if (category.isNotEmpty) ...
+                                  [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE8F4FD),
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(color: const Color(0xFF90CAF9)),
+                                      ),
+                                      child: Text(
+                                        category,
+                                        style: TextStyle(
+                                          color: const Color(0xFF1565C0),
+                                          fontSize: 12 * s,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                const Icon(Icons.star, color: Colors.amber, size: 16),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    '$rating ★ ($reviews reviews)',
+                                    style: TextStyle(fontSize: 13 * s, fontWeight: FontWeight.w600),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              name,
+                              style: TextStyle(
+                                fontSize: 17 * s,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xFF1A1A1A),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Icon(Icons.location_on_outlined, color: Colors.grey, size: 13 * s),
+                                const SizedBox(width: 3),
+                                Expanded(
+                                  child: Text(
+                                    location,
+                                    style: TextStyle(color: Colors.grey, fontSize: 12 * s),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                      Row(
-                        children: [
-                          const Icon(Icons.star, color: Colors.amber, size: 20),
-                          const SizedBox(width: 4),
-                          Text(
-                            rating.toString(),
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      const SizedBox(height: 12),
+
+                      // Price + Rooms row
+                      _card(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _priceCol('Adult', '₹${adultPrice.toInt()}', s: s),
+                            _divider(),
+                            _priceCol('Child (4–12)', '₹${childPrice.toInt()}', s: s),
+                            _divider(),
+                            _priceCol('Available', '$rooms Rooms', valueColor: const Color(0xFF1565C0), valueFontSize: 13, s: s),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Amenities
+                      _card(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Included Amenities & Services',
+                              style: TextStyle(fontSize: 13 * s, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 12),
+                            _amenityGrid([
+                              if (veg || nonVeg)
+                                _AmenityItem(
+                                  Icons.restaurant,
+                                  veg && nonVeg ? 'Veg & Non-Veg Buffet' : veg ? 'Veg Buffet' : 'Non-Veg Buffet',
+                                ),
+                              if (breakfast || breaksnacks)
+                                _AmenityItem(
+                                  Icons.free_breakfast,
+                                  breakfast && breaksnacks ? 'Breakfast & Snacks' : breakfast ? 'Breakfast Included' : 'Snacks Included',
+                                ),
+                              if (lockers > 0)
+                                _AmenityItem(Icons.lock_outline, '$lockers Digital Lockers'),
+                              if (serviceOption.isNotEmpty)
+                                _AmenityItem(Icons.pool, serviceOption),
+                            ], s: s),
+                          ],
+                        ),
+                      ),
+
+                      // Property Contact
+                      if (phone.isNotEmpty || email.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _card(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Property Contact',
+                                style: TextStyle(fontSize: 13 * s, fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 6),
+                              if (phone.isNotEmpty)
+                                Text(
+                                  'Front Desk: $phone',
+                                  style: TextStyle(color: Colors.black54, fontSize: 12 * s),
+                                ),
+                              if (email.isNotEmpty)
+                                Text(
+                                  email,
+                                  style: TextStyle(color: Colors.black54, fontSize: 12 * s),
+                                ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Icon(Icons.location_on, color: Colors.grey, size: 16),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          location,
-                          style: const TextStyle(color: Colors.grey, fontSize: 16),
                         ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          // Bottom bar
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.08),
+                    offset: const Offset(0, -4),
+                    blurRadius: 12,
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  RichText(
+                    text: TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '₹${adultPrice.toInt()}',
+                          style: TextStyle(
+                            fontSize: 20 * s,
+                            fontWeight: FontWeight.bold,
+                            color: const Color(0xFF1A1A1A),
+                          ),
+                        ),
+                        TextSpan(
+                          text: ' / adult',
+                          style: TextStyle(fontSize: 13 * s, color: Colors.grey),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ElevatedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => BookingScreen(resortData: widget.resortData),
                       ),
-                    ],
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0D6E5A),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                    ),
+                    child: Text(
+                      'Book Now',
+                      style: TextStyle(fontSize: 14 * s, fontWeight: FontWeight.bold),
+                    ),
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      _buildInfoBox(Icons.meeting_room, '$rooms Rooms Available'),
-                      const SizedBox(width: 12),
-                      _buildInfoBox(Icons.lock, '$lockers Lockers Available'),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Amenities & Services',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1A1A1A)),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8.0,
-                    runSpacing: 8.0,
-                    children: [
-                      if (veg) _buildChip('Veg Food Available'),
-                      if (nonVeg) _buildChip('Non-Veg Food Available'),
-                      if (breakfast) _buildChip('Breakfast Included'),
-                      if (breaksnacks) _buildChip('Snacks Included'),
-                      if (category.isNotEmpty) _buildChip(category),
-                      if (serviceOption.isNotEmpty) _buildChip(serviceOption),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'About this resort',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1A1A1A)),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Enjoy a relaxing stay at this beautiful resort located in a prime area. '
-                    'Experience top-notch amenities, great food, and comfortable rooms.',
-                    style: TextStyle(color: Colors.black54, height: 1.5),
-                  ),
-                  const SizedBox(height: 100), // padding for bottom bar
                 ],
               ),
             ),
           ),
         ],
       ),
-      bottomSheet: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
+    );
+  }
+
+  Widget _circleButton(IconData icon, VoidCallback onTap, {Color iconColor = Colors.black87}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 38,
+        height: 38,
+        decoration: const BoxDecoration(
           color: Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              offset: const Offset(0, -4),
-              blurRadius: 10,
-            ),
-          ],
+          shape: BoxShape.circle,
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Price', style: TextStyle(color: Colors.grey)),
-                Text(
-                  '\$$price / user',
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF112233)),
-                ),
-              ],
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => BookingScreen(resortData: resortData),
-                  ),
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF112233),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: const Text('Book Now', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
+        child: Icon(icon, color: iconColor, size: 20),
       ),
     );
   }
 
-  Widget _buildChip(String label) {
+  Widget _card({required Widget child}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEAEFF5),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(color: Color(0xFF112233), fontSize: 12, fontWeight: FontWeight.w600),
-      ),
-    );
-  }
-
-  Widget _buildInfoBox(IconData icon, String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _priceCol(String label, String value, {Color? valueColor, double valueFontSize = 15, required double s}) {
+    return Column(
+      children: [
+        Text(label, style: TextStyle(color: Colors.grey, fontSize: 11 * s)),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: valueFontSize * s,
+            fontWeight: FontWeight.bold,
+            color: valueColor ?? const Color(0xFF1A1A1A),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _divider() {
+    return Container(height: 36, width: 1, color: Colors.grey.shade200);
+  }
+
+  Widget _amenityGrid(List<_AmenityItem> items, {required double s}) {
+    if (items.isEmpty) {
+      return Text('No amenities listed.', style: TextStyle(color: Colors.grey, fontSize: 12 * s));
+    }
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 3.5,
+      children: items.map((item) => _amenityTile(item, s)).toList(),
+    );
+  }
+
+  Widget _amenityTile(_AmenityItem item, double s) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF2F4F8),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: const Color(0xFF112233)),
+          Icon(item.icon, size: 14 * s, color: const Color(0xFF1565C0)),
           const SizedBox(width: 6),
-          Text(text, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
+          Expanded(
+            child: Text(
+              item.label,
+              style: TextStyle(fontSize: 11 * s, fontWeight: FontWeight.w500),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
     );
   }
+}
+
+class _AmenityItem {
+  final IconData icon;
+  final String label;
+  const _AmenityItem(this.icon, this.label);
 }

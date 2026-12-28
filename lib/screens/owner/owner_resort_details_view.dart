@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../file_server_config.dart';
 import '../../widgets/resort_image_widget.dart';
+import 'add_resort_screen.dart';
 
 class OwnerResortDetailsView extends StatefulWidget {
   final List<Map<String, dynamic>> resorts;
@@ -38,336 +38,24 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
     }).toList();
   }
 
-  Future<void> _showResortFormDialog({int? index, Map<String, dynamic>? resort}) async {
-    final isEditing = index != null && resort != null;
-
-    String? selectedCity;
-    String? selectedState;
-    if (isEditing && resort['location'] != null) {
-      final parts = resort['location'].toString().split(', ');
-      if (parts.isNotEmpty) selectedCity = parts[0];
-      if (parts.length >= 2) selectedState = parts[1];
-    }
-
-    final nameController = TextEditingController(text: isEditing ? (resort['name'] ?? '') : '');
-    final contactController = TextEditingController(text: isEditing ? (resort['contactNo'] ?? '') : '');
-    final emailController = TextEditingController(text: isEditing ? (resort['email'] ?? '') : '');
-    final roomsController = TextEditingController(text: isEditing ? '${resort['rooms'] ?? ''}' : '');
-    final lockerController = TextEditingController(text: isEditing ? '${resort['lockerNo'] ?? ''}' : '');
-    final priceController = TextEditingController(text: isEditing ? '${resort['price'] ?? ''}' : '');
-    final serviceController = TextEditingController(text: isEditing ? (resort['serviceOption'] ?? '') : '');
-    final ratingController = TextEditingController(text: isEditing ? '${resort['rating'] ?? ''}' : '');
-    final descriptionController = TextEditingController(text: isEditing ? (resort['description'] ?? '') : '');
-    final imageController = TextEditingController(text: isEditing ? (resort['imageUrl'] ?? '') : '');
-
-    bool isVeg = isEditing && resort['foodDetails'] != null ? resort['foodDetails']['veg'] ?? false : false;
-    bool isNonVeg = isEditing && resort['foodDetails'] != null ? resort['foodDetails']['nonVeg'] ?? false : false;
-    bool isBreakfast = isEditing && resort['foodDetails'] != null ? resort['foodDetails']['breakfast'] ?? false : false;
-    bool isBreaksnacks = isEditing && resort['foodDetails'] != null ? resort['foodDetails']['breaksnacks'] ?? false : false;
-
-    // Parse categories from comma-separated string
-    final catStr = (isEditing && resort['category'] != null) ? resort['category'].toString().toLowerCase() : '';
-    bool isFamily = catStr.contains('family');
-    bool isGroup = catStr.contains('group');
-    bool isSchoolTrip = catStr.contains('school trip');
-    bool isCorporate = catStr.contains('corporate');
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            final availableStates = widget.locations
-                .map((l) => l['state']?.toString().trim() ?? '')
-                .where((s) => s.isNotEmpty)
-                .toSet()
-                .toList()
-                ..sort();
-
-            final availableCities = selectedState == null
-                ? <String>[]
-                : widget.locations
-                    .where((l) => l['state']?.toString().trim() == selectedState?.trim())
-                    .map((l) => l['city']?.toString().trim() ?? '')
-                    .where((c) => c.isNotEmpty)
-                    .toSet()
-                    .toList()
-                    ..sort();
-
-            return AlertDialog(
-              backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Text(
-                isEditing ? 'Edit Resort Details' : 'Add New Resort',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1E3A2B),
-                ),
-              ),
-              content: SizedBox(
-                width: 500,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildFormField(nameController, 'Resort Name', Icons.villa_outlined),
-                      const SizedBox(height: 12),
-                      _buildFormField(contactController, 'Contact No', Icons.phone_outlined, isNumber: true),
-                      const SizedBox(height: 12),
-                      _buildFormField(emailController, 'Email', Icons.email_outlined),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              value: (selectedState != null && availableStates.contains(selectedState)) ? selectedState : null,
-                              items: availableStates.map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
-                              onChanged: (val) {
-                                setDialogState(() {
-                                  selectedState = val;
-                                  selectedCity = null;
-                                });
-                              },
-                              decoration: InputDecoration(
-                                labelText: 'State',
-                                labelStyle: const TextStyle(fontSize: 13, color: Colors.grey),
-                                prefixIcon: const Icon(Icons.map_outlined, size: 18, color: Colors.grey),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.3))),
-                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.3))),
-                                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF3E7C59), width: 1.5)),
-                                filled: true,
-                                fillColor: const Color(0xFFF7F9F6),
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              value: (selectedCity != null && availableCities.contains(selectedCity)) ? selectedCity : null,
-                              items: availableCities.isEmpty
-                                  ? null
-                                  : availableCities.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
-                              onChanged: (val) {
-                                setDialogState(() {
-                                  selectedCity = val;
-                                });
-                              },
-                              decoration: InputDecoration(
-                                labelText: 'City',
-                                labelStyle: const TextStyle(fontSize: 13, color: Colors.grey),
-                                prefixIcon: const Icon(Icons.location_city_outlined, size: 18, color: Colors.grey),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.3))),
-                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.3))),
-                                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF3E7C59), width: 1.5)),
-                                filled: true,
-                                fillColor: const Color(0xFFF7F9F6),
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildFormField(roomsController, 'Rooms No Available', Icons.bed_outlined, isNumber: true),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _buildFormField(lockerController, 'Locker No Available', Icons.lock_outline, isNumber: true),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildFormField(priceController, 'Per Person Price (₹)', Icons.currency_rupee, isNumber: true),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _buildFormField(ratingController, 'Rating (0-5)', Icons.star_border, isNumber: true),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _buildFormField(serviceController, 'Service Option', Icons.room_service_outlined),
-                      const SizedBox(height: 12),
-
-                      // Categories Section
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Resort Categories',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF1E3A2B),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
-                          _buildCheckbox('Family', isFamily, (val) => setDialogState(() => isFamily = val!)),
-                          _buildCheckbox('Groups', isGroup, (val) => setDialogState(() => isGroup = val!)),
-                          _buildCheckbox('School Trip', isSchoolTrip, (val) => setDialogState(() => isSchoolTrip = val!)),
-                          _buildCheckbox('Corporate', isCorporate, (val) => setDialogState(() => isCorporate = val!)),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Food Details Section
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Food Details',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF1E3A2B),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
-                          _buildCheckbox('Veg', isVeg, (val) => setDialogState(() => isVeg = val!)),
-                          _buildCheckbox('Non-Veg', isNonVeg, (val) => setDialogState(() => isNonVeg = val!)),
-                          _buildCheckbox('Breakfast', isBreakfast, (val) => setDialogState(() => isBreakfast = val!)),
-                          _buildCheckbox('Breaksnacks', isBreaksnacks, (val) => setDialogState(() => isBreaksnacks = val!)),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _buildFormField(imageController, 'Cover Image URL', Icons.image_outlined),
-                      const SizedBox(height: 12),
-
-                      TextFormField(
-                        controller: descriptionController,
-                        maxLines: 3,
-                        decoration: InputDecoration(
-                          labelText: 'Description',
-                          labelStyle: const TextStyle(fontSize: 13, color: Colors.grey),
-                          prefixIcon: const Padding(
-                            padding: EdgeInsets.only(bottom: 40),
-                            child: Icon(Icons.description_outlined, size: 18, color: Colors.grey),
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.3)),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.3)),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(color: Color(0xFF3E7C59), width: 1.5),
-                          ),
-                          filled: true,
-                          fillColor: const Color(0xFFF7F9F6),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF3E7C59),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: () {
-                    final newResort = {
-                      'id': isEditing ? resort['id'] : 'R${DateTime.now().millisecondsSinceEpoch}',
-                      'name': nameController.text.trim(),
-                      'contactNo': contactController.text.trim(),
-                      'email': emailController.text.trim(),
-                      'location': [selectedCity, selectedState].where((e) => e != null && e.isNotEmpty).join(', '),
-                      'rooms': int.tryParse(roomsController.text.trim()) ?? 0,
-                      'lockerNo': int.tryParse(lockerController.text.trim()) ?? 0,
-                      'price': double.tryParse(priceController.text.trim()) ?? 0.0,
-                      'serviceOption': serviceController.text.trim(),
-                      'rating': double.tryParse(ratingController.text.trim()) ?? 0.0,
-                      'foodDetails': {
-                        'veg': isVeg,
-                        'nonVeg': isNonVeg,
-                        'breakfast': isBreakfast,
-                        'breaksnacks': isBreaksnacks,
-                      },
-                      'category': [
-                        if (isFamily) 'Family',
-                        if (isGroup) 'Groups',
-                        if (isSchoolTrip) 'School Trip',
-                        if (isCorporate) 'Corporate',
-                      ].join(', '),
-                      'description': descriptionController.text.trim(),
-                      'imageUrl': imageController.text.trim().isNotEmpty
-                          ? imageController.text.trim()
-                          : (isEditing ? (resort['imageUrl'] ?? '') : ''),
-                    };
-                    Navigator.pop(context);
-                    if (isEditing) {
-                      widget.onResortUpdated(index, newResort);
-                    } else {
-                      widget.onResortAdded(newResort);
-                    }
-                  },
-                  child: Text(isEditing ? 'Save Details' : 'Add Resort Details'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildFormField(TextEditingController controller, String label, IconData icon, {bool isNumber = false}) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: isNumber ? TextInputType.number : TextInputType.text,
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: const TextStyle(fontSize: 13, color: Colors.grey),
-        prefixIcon: Icon(icon, size: 18, color: Colors.grey),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.3))),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.3))),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF3E7C59), width: 1.5)),
-        filled: true,
-        fillColor: const Color(0xFFF7F9F6),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+  Future<void> _openAddResortScreen({int? index, Map<String, dynamic>? resort}) async {
+    final result = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AddResortScreen(
+          locations: widget.locations,
+          resortToEdit: resort,
+        ),
       ),
     );
-  }
 
-  Widget _buildCheckbox(String title, bool value, ValueChanged<bool?> onChanged) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Checkbox(
-          value: value,
-          onChanged: onChanged,
-          activeColor: const Color(0xFF3E7C59),
-        ),
-        Text(title, style: const TextStyle(fontSize: 13, color: Colors.black87)),
-      ],
-    );
+    if (result != null) {
+      if (index != null && resort != null) {
+        widget.onResortUpdated(index, result);
+      } else {
+        widget.onResortAdded(result);
+      }
+    }
   }
 
   void _showDeleteConfirmDialog(int index) {
@@ -432,7 +120,7 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
 
     final addButton = widget.isAdmin
         ? ElevatedButton.icon(
-            onPressed: () => _showResortFormDialog(),
+            onPressed: () => _openAddResortScreen(),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('Add Resort Details'),
             style: ElevatedButton.styleFrom(
@@ -505,8 +193,12 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
                     separatorBuilder: (_, __) => const SizedBox(height: 16),
                     itemBuilder: (context, i) {
                       final resort = filtered[i];
-                      final originalIndex = widget.resorts.indexOf(resort);
-                      return _buildResortCard(resort, originalIndex);
+                      final originalIndex = widget.resorts.indexWhere((r) => 
+                        (r['id'] != null && resort['id'] != null && r['id'].toString() == resort['id'].toString()) ||
+                        (r['name'] == resort['name'])
+                      );
+                      final validIndex = originalIndex != -1 ? originalIndex : i;
+                      return _buildResortCard(resort, validIndex);
                     },
                   );
                 }
@@ -523,8 +215,12 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
                   itemCount: filtered.length,
                   itemBuilder: (context, i) {
                     final resort = filtered[i];
-                    final originalIndex = widget.resorts.indexOf(resort);
-                    return _buildResortCard(resort, originalIndex);
+                    final originalIndex = widget.resorts.indexWhere((r) => 
+                      (r['id'] != null && resort['id'] != null && r['id'].toString() == resort['id'].toString()) ||
+                      (r['name'] == resort['name'])
+                    );
+                    final validIndex = originalIndex != -1 ? originalIndex : i;
+                    return _buildResortCard(resort, validIndex);
                   },
                 );
               },
@@ -570,8 +266,12 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
     final rating = (resort['rating'] as num? ?? 0).toDouble();
     final rooms = resort['rooms'] ?? 0;
     final lockerNo = resort['lockerNo'] ?? 0;
-    final price = (resort['price'] as num? ?? 0).toInt();
-    final String imageUrl = (resort['imageUrl'] ?? '').toString().trim();
+    final num? aP = resort['adultPrice'] as num?;
+    final num? cP = resort['childPrice'] as num?;
+    final num? pP = resort['price'] as num?;
+
+    final adultPrice = (aP ?? pP ?? 0).toInt();
+    final childPrice = (cP ?? (adultPrice * 0.6).round()).toInt();
 
     List<String> foodOptions = [];
     if (resort['foodDetails'] != null) {
@@ -635,9 +335,9 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        '₹$price / pax',
+                        childPrice > 0 ? 'Adult: ₹$adultPrice | Child: ₹$childPrice' : '₹$adultPrice / pax',
                         style: const TextStyle(
-                            fontSize: 14,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: Colors.black87),
                       ),
@@ -696,7 +396,7 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton.icon(
-                      onPressed: () => _showResortFormDialog(index: index, resort: resort),
+                      onPressed: () => _openAddResortScreen(index: index, resort: resort),
                       icon: const Icon(Icons.edit_outlined, size: 16),
                       label: const Text('Edit'),
                       style: ElevatedButton.styleFrom(

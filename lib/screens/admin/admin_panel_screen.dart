@@ -35,6 +35,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   List<Map<String, dynamic>> _users = [];
   List<Map<String, dynamic>> _bookings = [];
   List<Map<String, dynamic>> _activities = [];
+  List<String> _dbStates = []; // Default states from database
 
   // Dynamic SharedPreferences-backed States
   List<Map<String, dynamic>> _owners = [];
@@ -63,6 +64,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     _loadLocalData();
     _fetchUsersFromBackend();
     _fetchLocationsFromBackend();
+    _fetchStatesFromBackend();
     _fetchBookingsFromBackend();
     _fetchResortsFromBackend();
   }
@@ -121,11 +123,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               'rooms': item['rooms'] ?? 0,
               'lockerNo': item['lockerNo'] ?? 0,
               'price': item['price'] ?? 0.0,
+              'adultPrice': item['adultPrice'] ?? item['price'] ?? 0.0,
+              'childPrice': item['childPrice'],
               'serviceOption': item['serviceOption'] ?? '',
               'imageUrl': item['imageUrl'] ?? '',
+              'videoUrl': item['videoUrl'] ?? '',
               'rating': item['rating'] ?? 4.5,
               'description': item['description'] ?? '',
+              'category': item['category'] ?? '',
               'status': item['status'] ?? 'Approved',
+              'veg': item['veg'] ?? false,
+              'nonVeg': item['nonVeg'] ?? false,
+              'breakfast': item['breakfast'] ?? false,
+              'breaksnacks': item['breaksnacks'] ?? false,
               'foodDetails': {
                 'veg': item['veg'] ?? false,
                 'nonVeg': item['nonVeg'] ?? false,
@@ -185,6 +195,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       }
     } catch (e) {
       debugPrint('Error fetching locations: $e');
+    }
+  }
+
+  Future<void> _fetchStatesFromBackend() async {
+    try {
+      final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
+      final response = await http.get(Uri.parse('$baseUrl/api/states'));
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        setState(() {
+          _dbStates = data.map((item) => (item['name'] ?? '').toString()).toList();
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching states: $e');
     }
   }
 
@@ -378,6 +403,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     _addAuditLog('New resort added: ${resort['name']}');
     try {
       final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
+      setState(() {
+        _resorts.add(resort);
+      });
       final response = await http.post(
         Uri.parse('$baseUrl/api/resorts'),
         headers: {'Content-Type': 'application/json'},
@@ -389,14 +417,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           'rooms': resort['rooms'],
           'lockerNo': resort['lockerNo'],
           'price': resort['price'],
+          'adultPrice': resort['adultPrice'] ?? resort['price'],
+          'childPrice': resort['childPrice'],
           'serviceOption': resort['serviceOption'],
           'imageUrl': resort['imageUrl'],
+          'videoUrl': resort['videoUrl'],
           'rating': resort['rating'],
           'description': resort['description'],
-          'veg': resort['foodDetails']?['veg'] ?? false,
-          'nonVeg': resort['foodDetails']?['nonVeg'] ?? false,
-          'breakfast': resort['foodDetails']?['breakfast'] ?? false,
-          'breaksnacks': resort['foodDetails']?['breaksnacks'] ?? false,
+          'veg': resort['foodDetails']?['veg'] ?? resort['veg'] ?? false,
+          'nonVeg': resort['foodDetails']?['nonVeg'] ?? resort['nonVeg'] ?? false,
+          'breakfast': resort['foodDetails']?['breakfast'] ?? resort['breakfast'] ?? false,
+          'breaksnacks': resort['foodDetails']?['breaksnacks'] ?? resort['breaksnacks'] ?? false,
           'category': resort['category'],
         }),
       );
@@ -410,6 +441,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _handleResortUpdated(int index, Map<String, dynamic> resort) async {
     _addAuditLog('Resort details updated: ${resort['name']}');
+    if (index >= 0 && index < _resorts.length) {
+      setState(() {
+        _resorts[index] = resort;
+      });
+    }
     try {
       final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
       final response = await http.put(
@@ -423,14 +459,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           'rooms': resort['rooms'],
           'lockerNo': resort['lockerNo'],
           'price': resort['price'],
+          'adultPrice': resort['adultPrice'] ?? resort['price'],
+          'childPrice': resort['childPrice'],
           'serviceOption': resort['serviceOption'],
           'imageUrl': resort['imageUrl'],
+          'videoUrl': resort['videoUrl'],
           'rating': resort['rating'],
           'description': resort['description'],
-          'veg': resort['foodDetails']?['veg'] ?? false,
-          'nonVeg': resort['foodDetails']?['nonVeg'] ?? false,
-          'breakfast': resort['foodDetails']?['breakfast'] ?? false,
-          'breaksnacks': resort['foodDetails']?['breaksnacks'] ?? false,
+          'veg': resort['foodDetails']?['veg'] ?? resort['veg'] ?? false,
+          'nonVeg': resort['foodDetails']?['nonVeg'] ?? resort['nonVeg'] ?? false,
+          'breakfast': resort['foodDetails']?['breakfast'] ?? resort['breakfast'] ?? false,
+          'breaksnacks': resort['foodDetails']?['breaksnacks'] ?? resort['breaksnacks'] ?? false,
           'category': resort['category'],
         }),
       );
@@ -524,6 +563,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _handleLocationAdded(Map<String, dynamic> loc) async {
     _addAuditLog('New city location added: ${loc['city']}');
+    setState(() {
+      _locations.add(loc);
+    });
     try {
       final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
       final response = await http.post(
@@ -535,7 +577,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           'pin': loc['pin'],
         }),
       );
-      if (response.statusCode == 201) {
+      if (response.statusCode == 200 || response.statusCode == 201) {
         _fetchLocationsFromBackend();
       }
     } catch (e) {
@@ -545,19 +587,27 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _handleLocationUpdated(int index, Map<String, dynamic> loc) async {
     _addAuditLog('Location coordinates modified: ${loc['city']}');
+    if (index >= 0 && index < _locations.length) {
+      setState(() {
+        _locations[index] = loc;
+      });
+    }
     try {
       final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
-      final response = await http.put(
-        Uri.parse('$baseUrl/api/locations/${loc['id']}'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'city': loc['city'],
-          'state': loc['state'],
-          'pin': loc['pin'],
-        }),
-      );
-      if (response.statusCode == 200) {
-        _fetchLocationsFromBackend();
+      final rawId = (loc['id'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+      if (rawId.isNotEmpty) {
+        final response = await http.put(
+          Uri.parse('$baseUrl/api/locations/$rawId'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'city': loc['city'],
+            'state': loc['state'],
+            'pin': loc['pin'],
+          }),
+        );
+        if (response.statusCode == 200 || response.statusCode == 201) {
+          _fetchLocationsFromBackend();
+        }
       }
     } catch (e) {
       debugPrint('Error updating location: $e');
@@ -565,15 +615,25 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   Future<void> _handleLocationDeleted(int index) async {
+    if (index < 0 || index >= _locations.length) return;
     final loc = _locations[index];
     _addAuditLog('Location city deleted: ${loc['city']}');
+    setState(() {
+      _locations.removeAt(index);
+    });
     try {
       final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
-      final response = await http.delete(
-        Uri.parse('$baseUrl/api/locations/${loc['id']}'),
-      );
-      if (response.statusCode == 200) {
-        _fetchLocationsFromBackend();
+      final locId = (loc['id'] ?? '').toString();
+      final rawId = locId.replaceAll(RegExp(r'[^0-9]'), '');
+      final targetId = rawId.isNotEmpty ? rawId : locId;
+      if (targetId.isNotEmpty) {
+        final response = await http.delete(
+          Uri.parse('$baseUrl/api/locations/$targetId'),
+        );
+        debugPrint('Delete location response code: ${response.statusCode}');
+        if (response.statusCode == 200 || response.statusCode == 204) {
+          _fetchLocationsFromBackend();
+        }
       }
     } catch (e) {
       debugPrint('Error deleting location: $e');
@@ -648,6 +708,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       case 0:
         return AdminDashboardView(
           resorts: _resorts,
+          locations: _locations,
           users: _users,
           bookings: _bookings,
           activities: _activities,
@@ -658,30 +719,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           },
         );
       case 1:
-        return AdminLocationsView(
-          locations: _locations,
-          onLocationAdded: _handleLocationAdded,
-          onLocationUpdated: _handleLocationUpdated,
-          onLocationDeleted: _handleLocationDeleted,
-        );
-      case 2:
-        return AdminBookingsView(
-          bookings: _bookings,
-          users: _users,
-          locations: _resorts,
-          onBookingAdded: _handleBookingAdded,
-          onBookingUpdated: _handleBookingUpdated,
-          onBookingDeleted: _handleBookingDeleted,
-        );
-      case 3:
-        return AdminUsersView(
-          users: _users,
-          bookings: _bookings,
-          onUserAdded: _handleUserAdded,
-          onUserUpdated: _handleUserUpdated,
-          onUserDeleted: _handleUserDeleted,
-        );
-      case 4:
         return OwnerResortDetailsView(
           resorts: _resorts,
           locations: _locations,
@@ -690,117 +727,65 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           onResortUpdated: _handleResortUpdated,
           onResortDeleted: _handleResortDeleted,
         );
-      case 5:
-        return AdminOwnersView(
-          owners: _owners,
-          onOwnerAction: _handleOwnerAction,
+      case 2:
+        return AdminLocationsView(
+          locations: _locations,
+          defaultStates: _dbStates,
+          onLocationAdded: _handleLocationAdded,
+          onLocationUpdated: _handleLocationUpdated,
+          onLocationDeleted: _handleLocationDeleted,
         );
-      case 6:
-        return AdminVerificationView(
-          verifications: _verifications,
-          onStatusChange: _handleVerificationStatus,
-        );
-      case 7:
-        return AdminPromotionsView(
-          coupons: _coupons,
-          banners: _banners,
-          onCouponAdded: _handleCouponAdded,
-          onCouponDelete: _handleCouponDelete,
-          onBannerAdded: _handleBannerAdded,
-          onBannerDelete: _handleBannerDelete,
-        );
-      case 8:
-        return AdminFinancialsView(
-          initialCommission: _systemSettings['commissionRate'],
-          onCommissionSave: _handleCommissionSave,
-          refunds: _bookings.where((b) => b['status'] == 'Cancelled').toList(),
-          onRefundResult: _handleRefundResult,
-        );
-      case 9:
-        return AdminContentView(
-          faqs: _faqs,
-          onAddFaq: _handleFaqAdded,
-          terms: _termsPolicy,
-          privacy: _privacyPolicy,
-          onSavePolicies: _handleSavePolicies,
-        );
-      case 10:
-        return AdminReportsView(
+      case 3:
+        return AdminBookingsView(
           bookings: _bookings,
+          users: _users,
+          locations: _resorts,
+          onBookingAdded: _handleBookingAdded,
+          onBookingUpdated: _handleBookingUpdated,
+          onBookingDeleted: _handleBookingDeleted,
         );
-      case 11:
-        return AdminSupportView(
-          tickets: _tickets,
-          onSendReply: _handleSendReply,
-        );
-      case 12:
-        return AdminNotificationsView(
-          outbox: _notificationsOutbox,
-          onSendNotification: _handleSendNotification,
-        );
-      case 13:
-        return AdminSecurityView(
-          auditLogs: _auditLogs,
-        );
-      case 14:
-        return AdminSettingsView(
-          initialSettings: _systemSettings,
-          onSaveSettings: _handleSaveSettings,
-        );
-      case 15:
-        return AdminProfileView(
-          adminName: widget.adminName ?? 'System Admin',
-          adminRole: widget.adminRole ?? '2',
+      case 4:
+        return AdminUsersView(
+          users: _users,
+          bookings: _bookings,
+          onUserAdded: _handleUserAdded,
+          onUserUpdated: _handleUserUpdated,
+          onUserDeleted: _handleUserDeleted,
         );
       default:
-        return const Center(child: Text('Under Development'));
+        return AdminDashboardView(
+          resorts: _resorts,
+          users: _users,
+          bookings: _bookings,
+          activities: _activities,
+          onNavigate: (index) {
+            setState(() {
+              _selectedMenuIndex = index;
+            });
+          },
+        );
     }
   }
 
   String _getMenuTitle(int index) {
     const Map<int, String> titles = {
       0: 'Dashboard',
-      1: 'Locations',
-      2: 'Bookings Log',
-      3: 'Platform Users',
-      4: 'Resorts Audit',
-      5: 'Resort Owners',
-      6: 'Verification Center',
-      7: 'Promo Coupons',
-      8: 'Financial Payouts',
-      9: 'Content FAQ',
-      10: 'System Analytics',
-      11: 'Support Tickets',
-      12: 'Notification Outbox',
-      13: 'Security Matrix',
-      14: 'Platform System Settings',
-      15: 'Admin Profile',
+      1: 'Resort',
+      2: 'Location',
+      3: 'Booking',
+      4: 'Guest',
     };
     return titles[index] ?? 'Dashboard';
   }
 
   int _getBottomBarIndex(int selectedIndex) {
-    switch (selectedIndex) {
-      case 0: return 0;
-      case 4: return 1;
-      case 2: return 2;
-      case 3: return 3;
-      case 15: return 4;
-      default: return 0;
-    }
+    if (selectedIndex >= 0 && selectedIndex <= 4) return selectedIndex;
+    return 0;
   }
 
   void _onBottomBarItemTapped(int index) {
-    int targetMenuIndex = 0;
-    switch (index) {
-      case 0: targetMenuIndex = 0; break;
-      case 1: targetMenuIndex = 4; break;
-      case 2: targetMenuIndex = 2; break;
-      case 3: targetMenuIndex = 3; break;
-      case 4: targetMenuIndex = 15; break;
-    }
     setState(() {
-      _selectedMenuIndex = targetMenuIndex;
+      _selectedMenuIndex = index;
     });
   }
 
@@ -857,10 +842,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.notifications_none, color: Color(0xFF0F172A)),
-            onPressed: () => setState(() => _selectedMenuIndex = 12),
-          ),
-          IconButton(
             icon: const Icon(Icons.logout, color: Color(0xFFEF4444)),
             onPressed: () {
               Navigator.pushReplacement(
@@ -902,22 +883,22 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             BottomNavigationBarItem(
               icon: Icon(Icons.holiday_village_outlined),
               activeIcon: Icon(Icons.holiday_village),
-              label: 'Resorts',
+              label: 'Resort',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.location_on_outlined),
+              activeIcon: Icon(Icons.location_on),
+              label: 'Location',
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.book_online_outlined),
               activeIcon: Icon(Icons.book_online),
-              label: 'Bookings',
+              label: 'Booking',
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.people_outline),
               activeIcon: Icon(Icons.people),
-              label: 'Guests',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.person_outline),
-              activeIcon: Icon(Icons.person),
-              label: 'Profile',
+              label: 'Guest',
             ),
           ],
         ),
@@ -928,21 +909,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Widget _buildSidebarNavigation() {
     final navItems = [
       {'index': 0, 'label': 'Dashboard', 'icon': Icons.dashboard_rounded},
-      {'index': 4, 'label': 'Resort Management', 'icon': Icons.holiday_village_rounded},
-      {'index': 5, 'label': 'Resort Owners', 'icon': Icons.badge_rounded},
-      {'index': 3, 'label': 'User Management', 'icon': Icons.people_alt_rounded},
-      {'index': 2, 'label': 'Bookings Log', 'icon': Icons.book_online_rounded},
-      {'index': 1, 'label': 'Locations', 'icon': Icons.location_on_rounded},
-      {'index': 6, 'label': 'Verifications', 'icon': Icons.verified_user_rounded},
-      {'index': 7, 'label': 'Promotions & Coupons', 'icon': Icons.local_offer_rounded},
-      {'index': 8, 'label': 'Financial Payouts', 'icon': Icons.payments_rounded},
-      {'index': 9, 'label': 'Content & FAQ', 'icon': Icons.article_rounded},
-      {'index': 10, 'label': 'System Analytics', 'icon': Icons.insights_rounded},
-      {'index': 11, 'label': 'Support Tickets', 'icon': Icons.support_agent_rounded},
-      {'index': 12, 'label': 'Notifications', 'icon': Icons.notifications_rounded},
-      {'index': 13, 'label': 'Security Matrix', 'icon': Icons.shield_rounded},
-      {'index': 14, 'label': 'System Settings', 'icon': Icons.settings_rounded},
-      {'index': 15, 'label': 'Admin Profile', 'icon': Icons.account_circle_rounded},
+      {'index': 1, 'label': 'Resort', 'icon': Icons.holiday_village_rounded},
+      {'index': 2, 'label': 'Location', 'icon': Icons.location_on_rounded},
+      {'index': 3, 'label': 'Booking', 'icon': Icons.book_online_rounded},
+      {'index': 4, 'label': 'Guest', 'icon': Icons.people_alt_rounded},
     ];
 
     return Container(
@@ -951,34 +921,46 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         children: [
           // Logo Branding
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
             child: Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF4F46E5),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
                     borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF4F46E5).withOpacity(0.3),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
                   ),
-                  child: const Icon(Icons.villa_rounded, color: Colors.white, size: 22),
+                  child: const Icon(Icons.holiday_village_rounded, color: Colors.white, size: 22),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 14),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'RESORT HUB',
-                      style: GoogleFonts.inter(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
+                      style: GoogleFonts.outfit(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
                         color: Colors.white,
-                        letterSpacing: 1.0,
+                        letterSpacing: 1.2,
                       ),
                     ),
                     Text(
-                      'Admin Control Center',
+                      'Admin Workspace',
                       style: GoogleFonts.inter(
                         fontSize: 11,
+                        fontWeight: FontWeight.w500,
                         color: const Color(0xFF94A3B8),
                       ),
                     ),
@@ -987,12 +969,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ],
             ),
           ),
-          const Divider(color: Color(0xFF1E293B), height: 1),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Divider(color: Color(0xFF1E293B), height: 1),
+          ),
 
           // Menu List
           Expanded(
             child: ListView.builder(
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
               itemCount: navItems.length,
               itemBuilder: (context, i) {
                 final item = navItems[i];
@@ -1000,10 +985,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 final isSelected = _selectedMenuIndex == idx;
 
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
+                  padding: const EdgeInsets.only(bottom: 6),
                   child: Material(
-                    color: isSelected ? const Color(0xFF4F46E5) : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
+                    color: isSelected ? const Color(0xFF4F46E5).withOpacity(0.15) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
                     child: InkWell(
                       onTap: () {
                         setState(() => _selectedMenuIndex = idx);
@@ -1011,24 +996,31 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           Navigator.pop(context);
                         }
                       },
-                      borderRadius: BorderRadius.circular(10),
+                      hoverColor: const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(12),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        decoration: BoxDecoration(
+                          border: isSelected 
+                              ? const Border(left: BorderSide(color: Color(0xFF4F46E5), width: 3)) 
+                              : null,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         child: Row(
                           children: [
                             Icon(
                               item['icon'] as IconData,
-                              size: 20,
-                              color: isSelected ? Colors.white : const Color(0xFF94A3B8),
+                              size: 22,
+                              color: isSelected ? const Color(0xFF818CF8) : const Color(0xFF64748B),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 14),
                             Expanded(
                               child: Text(
                                 item['label'] as String,
                                 style: GoogleFonts.inter(
-                                  fontSize: 13,
-                                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                  color: isSelected ? Colors.white : const Color(0xFFCBD5E1),
+                                  fontSize: 14,
+                                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                                  color: isSelected ? Colors.white : const Color(0xFF94A3B8),
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -1046,22 +1038,37 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
           // Bottom Admin Profile Box
           Container(
+            margin: const EdgeInsets.all(16),
             padding: const EdgeInsets.all(16),
-            decoration: const BoxDecoration(
-              color: Color(0xFF1E293B),
-              border: Border(top: BorderSide(color: Color(0xFF334155), width: 0.5)),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E293B),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFF334155), width: 1),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.2),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Row(
               children: [
-                CircleAvatar(
-                  backgroundColor: const Color(0xFF4F46E5),
-                  radius: 18,
-                  child: Text(
-                    (widget.adminName ?? 'A')[0].toUpperCase(),
-                    style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w700),
+                Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFF4F46E5), width: 2),
+                  ),
+                  child: CircleAvatar(
+                    backgroundColor: const Color(0xFF312E81),
+                    radius: 20,
+                    child: Text(
+                      (widget.adminName ?? 'A')[0].toUpperCase(),
+                      style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1069,26 +1076,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     children: [
                       Text(
                         widget.adminName ?? 'System Admin',
-                        style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+                        style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
                         'Super Administrator',
-                        style: GoogleFonts.inter(color: const Color(0xFF94A3B8), fontSize: 11),
+                        style: GoogleFonts.inter(color: const Color(0xFF94A3B8), fontSize: 12),
                       ),
                     ],
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.logout, color: Color(0xFFEF4444), size: 18),
-                  tooltip: 'Logout',
-                  onPressed: () {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(builder: (context) => const LoginScreen()),
-                    );
-                  },
                 ),
               ],
             ),
@@ -1102,43 +1099,58 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final showBackButton = _selectedMenuIndex != 0;
 
     return Container(
-      height: 75,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      height: 80,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
       decoration: BoxDecoration(
         color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.grey.withOpacity(0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
         border: Border(
           bottom: BorderSide(
-            color: Colors.grey.withOpacity(0.08),
-            width: 1.5,
+            color: Colors.grey.withOpacity(0.1),
+            width: 1,
           ),
         ),
       ),
       child: Row(
         children: [
           if (showBackButton) ...[
-            IconButton(
-              icon: const Icon(Icons.arrow_back, color: Color(0xFF1E2D27)),
-              onPressed: () {
-                setState(() {
-                  _selectedMenuIndex = 0; // Go back to Dashboard home
-                });
-              },
-              tooltip: 'Back to Dashboard',
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: IconButton(
+                icon: const Icon(Icons.arrow_back, color: Color(0xFF1E293B)),
+                onPressed: () {
+                  setState(() {
+                    _selectedMenuIndex = 0; // Go back to Dashboard home
+                  });
+                },
+                tooltip: 'Back to Dashboard',
+              ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 16),
           ] else ...[
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF0F4C43),
-                borderRadius: BorderRadius.circular(12),
+                color: const Color(0xFFEEF2FF),
+                borderRadius: BorderRadius.circular(14),
               ),
-              child: const Icon(Icons.villa, color: Colors.white, size: 20),
+              child: const Icon(Icons.dashboard_customize_rounded, color: Color(0xFF4F46E5), size: 24),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 16),
           ],
 
           Expanded(
+            flex: 2,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1147,21 +1159,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   _getMenuTitle(_selectedMenuIndex),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF1E2D27),
+                  style: GoogleFonts.outfit(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF1E293B),
                   ),
                 ),
                 if (!showBackButton) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 4),
                   Text(
-                    'Resort Management',
+                    'Overview & Statistics',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
-                      fontSize: 11,
-                      color: Colors.grey.shade500,
+                      fontSize: 13,
+                      color: const Color(0xFF64748B),
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -1169,54 +1181,155 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ],
             ),
           ),
-          const Spacer(),
-          // Bell Icon Container
-          Container(
-            height: 40,
-            width: 40,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.withOpacity(0.1), width: 1.5),
-            ),
-            child: IconButton(
-              padding: EdgeInsets.zero,
-              icon: const Icon(Icons.notifications_none_outlined, size: 20, color: Color(0xFF1E2D27)),
-              onPressed: () {
-                setState(() => _selectedMenuIndex = 12);
-              },
-              tooltip: 'Notifications',
+          
+          // Search Bar
+          Expanded(
+            flex: 3,
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.search_rounded, color: Color(0xFF94A3B8), size: 20),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      decoration: InputDecoration(
+                        hintText: 'Search resorts, bookings, guests...',
+                        hintStyle: GoogleFonts.inter(color: const Color(0xFF94A3B8), fontSize: 14),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF1E293B)),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(width: 10),
-          // Layout Indicator Grid
+          
+          const SizedBox(width: 24),
+          
+          // Notification Bell
           Container(
-            height: 40,
-            width: 40,
+            height: 44,
+            width: 44,
             decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.withOpacity(0.1), width: 1.5),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.notifications_outlined, size: 22, color: Color(0xFF64748B)),
+                  onPressed: () {
+                    setState(() => _selectedMenuIndex = 12);
+                  },
+                  tooltip: 'Notifications',
+                ),
+                Positioned(
+                  top: 10,
+                  right: 12,
+                  child: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      color: Colors.redAccent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          
+          // Quick Settings
+          Container(
+            height: 44,
+            width: 44,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
             ),
             child: IconButton(
               padding: EdgeInsets.zero,
-              icon: const Icon(Icons.grid_view_outlined, size: 20, color: Color(0xFF1E2D27)),
+              icon: const Icon(Icons.settings_outlined, size: 22, color: Color(0xFF64748B)),
               onPressed: () {},
             ),
           ),
-          const SizedBox(width: 10),
+          
+          const SizedBox(width: 24),
+          Container(height: 32, width: 1, color: const Color(0xFFE2E8F0)),
+          const SizedBox(width: 24),
+
+          // User Profile Dropdown
+          InkWell(
+            onTap: () {},
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: const Color(0xFFEEF2FF),
+                    child: Text(
+                      (widget.adminName ?? 'A')[0].toUpperCase(),
+                      style: GoogleFonts.inter(color: const Color(0xFF4F46E5), fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        widget.adminName ?? 'System Admin',
+                        style: GoogleFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF1E293B),
+                        ),
+                      ),
+                      Text(
+                        'Admin',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: const Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(width: 12),
+                  const Icon(Icons.keyboard_arrow_down_rounded, color: Color(0xFF64748B), size: 20),
+                ],
+              ),
+            ),
+          ),
+          
+          const SizedBox(width: 16),
           // Logout Container
           Container(
-            height: 40,
-            width: 40,
+            height: 44,
+            width: 44,
             decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.withOpacity(0.1), width: 1.5),
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: IconButton(
               padding: EdgeInsets.zero,
-              icon: const Icon(Icons.logout_outlined, size: 20, color: Colors.redAccent),
+              icon: const Icon(Icons.logout_rounded, size: 20, color: Color(0xFFEF4444)),
               onPressed: () {
                 Navigator.pushReplacement(
                   context,

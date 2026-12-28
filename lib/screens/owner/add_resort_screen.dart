@@ -1,8 +1,12 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:io';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:http/http.dart' as http;
+import '../../file_server_config.dart';
 
 class AddResortScreen extends StatefulWidget {
   final List<Map<String, dynamic>> locations;
@@ -27,6 +31,8 @@ class _AddResortScreenState extends State<AddResortScreen> {
   late TextEditingController _roomsController;
   late TextEditingController _lockerController;
   late TextEditingController _priceController;
+  late TextEditingController _adultPriceController;
+  late TextEditingController _childPriceController;
   late TextEditingController _serviceController;
   late TextEditingController _ratingController;
   late TextEditingController _descriptionController;
@@ -47,8 +53,7 @@ class _AddResortScreenState extends State<AddResortScreen> {
   bool _categoryCorporate = false;
 
   bool _isSaving = false;
-
-
+  Uint8List? _pickedImageBytes;
 
   @override
   void initState() {
@@ -56,17 +61,23 @@ class _AddResortScreenState extends State<AddResortScreen> {
     final isEditing = widget.resortToEdit != null;
     final r = widget.resortToEdit;
 
-    _nameController = TextEditingController(text: isEditing ? r!['name'] : '');
-    _contactController = TextEditingController(text: isEditing ? r!['contactNo'] : '');
-    _emailController = TextEditingController(text: isEditing ? r!['email'] : '');
+    _nameController = TextEditingController(text: isEditing ? (r!['name'] ?? '') : '');
+    _contactController = TextEditingController(text: isEditing ? (r!['contactNo'] ?? '') : '');
+    _emailController = TextEditingController(text: isEditing ? (r!['email'] ?? '') : '');
     _roomsController = TextEditingController(text: isEditing ? '${r!['rooms'] ?? ''}' : '');
     _lockerController = TextEditingController(text: isEditing ? '${r!['lockerNo'] ?? ''}' : '');
     _priceController = TextEditingController(text: isEditing ? '${r!['price'] ?? ''}' : '');
-    _serviceController = TextEditingController(text: isEditing ? r!['serviceOption'] : '');
+    
+    final initAdult = isEditing ? (r!['adultPrice'] ?? r['price'] ?? '') : '';
+    final initChild = isEditing ? (r!['childPrice'] ?? '') : '';
+    _adultPriceController = TextEditingController(text: '$initAdult');
+    _childPriceController = TextEditingController(text: '$initChild');
+
+    _serviceController = TextEditingController(text: isEditing ? (r!['serviceOption'] ?? '') : '');
     _ratingController = TextEditingController(text: isEditing ? '${r!['rating'] ?? ''}' : '4.5');
-    _descriptionController = TextEditingController(text: isEditing ? r!['description'] ?? '' : '');
-    _imageUrlController = TextEditingController(text: isEditing ? r!['imageUrl'] ?? '' : '');
-    _videoUrlController = TextEditingController(text: isEditing ? r!['videoUrl'] ?? '' : '');
+    _descriptionController = TextEditingController(text: isEditing ? (r!['description'] ?? '') : '');
+    _imageUrlController = TextEditingController(text: isEditing ? (r!['imageUrl'] ?? '') : '');
+    _videoUrlController = TextEditingController(text: isEditing ? (r!['videoUrl'] ?? '') : '');
 
     if (isEditing && r!['location'] != null) {
       final parts = r['location'].toString().split(', ');
@@ -74,11 +85,18 @@ class _AddResortScreenState extends State<AddResortScreen> {
       if (parts.length >= 2) _selectedState = parts[1];
     }
 
-    if (isEditing && r!['foodDetails'] != null) {
-      _veg = r['foodDetails']['veg'] ?? false;
-      _nonVeg = r['foodDetails']['nonVeg'] ?? false;
-      _breakfast = r['foodDetails']['breakfast'] ?? false;
-      _breaksnacks = r['foodDetails']['breaksnacks'] ?? false;
+    if (isEditing) {
+      if (r!['foodDetails'] != null && r['foodDetails'] is Map) {
+        _veg = r['foodDetails']['veg'] ?? false;
+        _nonVeg = r['foodDetails']['nonVeg'] ?? false;
+        _breakfast = r['foodDetails']['breakfast'] ?? false;
+        _breaksnacks = r['foodDetails']['breaksnacks'] ?? false;
+      } else {
+        _veg = r['veg'] ?? false;
+        _nonVeg = r['nonVeg'] ?? false;
+        _breakfast = r['breakfast'] ?? false;
+        _breaksnacks = r['breaksnacks'] ?? false;
+      }
     }
 
     if (isEditing && r!['category'] != null) {
@@ -98,6 +116,8 @@ class _AddResortScreenState extends State<AddResortScreen> {
     _roomsController.dispose();
     _lockerController.dispose();
     _priceController.dispose();
+    _adultPriceController.dispose();
+    _childPriceController.dispose();
     _serviceController.dispose();
     _ratingController.dispose();
     _descriptionController.dispose();
@@ -129,6 +149,9 @@ class _AddResortScreenState extends State<AddResortScreen> {
     if (_categoryCorporate) cats.add('Corporate');
     final categoryString = cats.join(', ');
 
+    final adultP = double.tryParse(_adultPriceController.text.trim()) ?? double.tryParse(_priceController.text.trim()) ?? 0.0;
+    final childP = double.tryParse(_childPriceController.text.trim()) ?? 0.0;
+
     final resortBody = {
       if (widget.resortToEdit != null) 'id': widget.resortToEdit!['id'],
       'name': _nameController.text.trim(),
@@ -137,7 +160,9 @@ class _AddResortScreenState extends State<AddResortScreen> {
       'email': _emailController.text.trim(),
       'rooms': int.tryParse(_roomsController.text) ?? 0,
       'lockerNo': int.tryParse(_lockerController.text) ?? 0,
-      'price': double.tryParse(_priceController.text) ?? 0.0,
+      'price': adultP,
+      'adultPrice': adultP,
+      'childPrice': childP,
       'serviceOption': _serviceController.text.trim(),
       'imageUrl': finalImageUrl,
       'videoUrl': _videoUrlController.text.trim(),
@@ -147,10 +172,48 @@ class _AddResortScreenState extends State<AddResortScreen> {
       'nonVeg': _nonVeg,
       'breakfast': _breakfast,
       'breaksnacks': _breaksnacks,
+      'foodDetails': {
+        'veg': _veg,
+        'nonVeg': _nonVeg,
+        'breakfast': _breakfast,
+        'breaksnacks': _breaksnacks,
+      },
       'category': categoryString,
     };
 
     Navigator.pop(context, resortBody);
+  }
+
+  Future<String?> _uploadFileToFileServer(XFile file, String folderName) async {
+    try {
+      final uri = Uri.parse('${FileServerConfig.fileServerUrl}/api/files/upload');
+      final request = http.MultipartRequest('POST', uri);
+      
+      final bytes = await file.readAsBytes();
+      final multipartFile = http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: file.name.isNotEmpty ? file.name : 'upload_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      );
+      
+      request.files.add(multipartFile);
+      request.fields['resortName'] = folderName.isNotEmpty ? folderName : 'default';
+      request.fields['module'] = 'resortimage';
+
+      final streamedResponse = await request.send();
+      final response = await http.Response.fromStream(streamedResponse);
+
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> body = jsonDecode(response.body);
+        if (body['success'] == true && body['data'] != null) {
+          final String path = body['data']['path'] ?? body['data']['url'] ?? '';
+          return path;
+        }
+      }
+    } catch (e) {
+      debugPrint('Error uploading file to file server: $e');
+    }
+    return null;
   }
 
   Future<void> _pickImageFromGallery() async {
@@ -161,12 +224,30 @@ class _AddResortScreenState extends State<AddResortScreen> {
         imageQuality: 85,
       );
       if (image != null) {
-        setState(() {
-          _imageUrlController.text = image.path;
-        });
+        // Read bytes immediately — works on web and mobile, avoids blob URL issues
+        final bytes = await image.readAsBytes();
+        setState(() => _pickedImageBytes = bytes);
+
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Image selected from gallery successfully!')),
+            const SnackBar(content: Text('Uploading image to file server...')),
+          );
+        }
+        final folderName = _nameController.text.trim();
+        final serverPath = await _uploadFileToFileServer(image, folderName);
+
+        if (serverPath != null) {
+          setState(() => _imageUrlController.text = serverPath);
+        }
+        // If upload failed, _pickedImageBytes is still set so preview works
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(serverPath != null
+                  ? 'Image uploaded to file server successfully!'
+                  : 'Upload failed — image previewed locally only'),
+            ),
           );
         }
       }
@@ -186,12 +267,25 @@ class _AddResortScreenState extends State<AddResortScreen> {
         source: ImageSource.gallery,
       );
       if (video != null) {
-        setState(() {
-          _videoUrlController.text = video.path;
-        });
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Video selected from gallery successfully!')),
+            const SnackBar(content: Text('Uploading video to file server...')),
+          );
+        }
+        final folderName = _nameController.text.trim();
+        final serverPath = await _uploadFileToFileServer(video, folderName);
+
+        setState(() {
+          _videoUrlController.text = serverPath ?? video.path;
+        });
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(serverPath != null
+                  ? 'Video uploaded to file server successfully!'
+                  : 'Video selected (local fallback used)'),
+            ),
           );
         }
       }
@@ -302,25 +396,31 @@ class _AddResortScreenState extends State<AddResortScreen> {
                     ),
 
                     const SizedBox(height: 16),
-                    _buildSectionHeader('Specifications & Price'),
+                    _buildSectionHeader('Specifications & Pricing'),
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        Expanded(child: _buildFormField(_priceController, 'Price (₹)', Icons.currency_rupee, isNumber: true)),
+                        Expanded(child: _buildFormField(_adultPriceController, 'Adult Price (₹)', Icons.currency_rupee, isNumber: true)),
                         const SizedBox(width: 12),
+                        Expanded(child: _buildFormField(_childPriceController, 'Child Price (₹)', Icons.child_care_outlined, isNumber: true)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
                         Expanded(child: _buildFormField(_roomsController, 'Total Rooms', Icons.bed_outlined, isNumber: true)),
+                        const SizedBox(width: 12),
+                        Expanded(child: _buildFormField(_lockerController, 'Lockers Count', Icons.lock_outline, isNumber: true)),
                       ],
                     ),
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        Expanded(child: _buildFormField(_lockerController, 'Lockers Count', Icons.lock_outline, isNumber: true)),
-                        const SizedBox(width: 12),
                         Expanded(child: _buildFormField(_ratingController, 'Rating (1-5)', Icons.star_outline, isNumber: true)),
+                        const SizedBox(width: 12),
+                        Expanded(child: _buildFormField(_serviceController, 'Service Option', Icons.room_service_outlined)),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    _buildFormField(_serviceController, 'Service Option (e.g. Self Service)', Icons.room_service_outlined),
 
                     const SizedBox(height: 16),
                     _buildSectionHeader('Contact Information'),
@@ -366,13 +466,13 @@ class _AddResortScreenState extends State<AddResortScreen> {
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: _imageUrlController.text.isEmpty ? Colors.grey.shade300 : const Color(0xFF0F4C43),
-                            width: _imageUrlController.text.isEmpty ? 1.5 : 2.5,
+                            color: (_pickedImageBytes == null && _imageUrlController.text.isEmpty) ? Colors.grey.shade300 : const Color(0xFF0F4C43),
+                            width: (_pickedImageBytes == null && _imageUrlController.text.isEmpty) ? 1.5 : 2.5,
                           ),
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(14),
-                          child: _imageUrlController.text.isEmpty
+                          child: (_pickedImageBytes == null && _imageUrlController.text.isEmpty)
                               ? Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
@@ -396,15 +496,12 @@ class _AddResortScreenState extends State<AddResortScreen> {
                               : Stack(
                                   fit: StackFit.expand,
                                   children: [
-                                    kIsWeb || _imageUrlController.text.startsWith('http') || _imageUrlController.text.startsWith('blob:')
-                                        ? Image.network(
-                                            _imageUrlController.text,
-                                            fit: BoxFit.cover,
-                                          )
-                                        : Image.file(
-                                            File(_imageUrlController.text),
-                                            fit: BoxFit.cover,
-                                          ),
+                                    // Use memory bytes if available (web-safe), else fall back to network URL
+                                    _pickedImageBytes != null
+                                        ? Image.memory(_pickedImageBytes!, fit: BoxFit.cover)
+                                        : _imageUrlController.text.startsWith('http')
+                                            ? Image.network(_imageUrlController.text, fit: BoxFit.cover)
+                                            : Image.file(File(_imageUrlController.text), fit: BoxFit.cover),
                                     Container(
                                       color: Colors.black.withOpacity(0.3),
                                       alignment: Alignment.center,
@@ -640,6 +737,7 @@ class _AddResortScreenState extends State<AddResortScreen> {
     required List<String> items,
     required ValueChanged<String?> onChanged,
   }) {
+    final effectiveValue = (value != null && items.contains(value)) ? value : null;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
@@ -650,7 +748,7 @@ class _AddResortScreenState extends State<AddResortScreen> {
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           isExpanded: true,
-          value: value,
+          value: effectiveValue,
           hint: Text(hint, style: GoogleFonts.inter(color: Colors.grey.shade500, fontSize: 13)),
           icon: Icon(Icons.keyboard_arrow_down, color: Colors.grey.shade400, size: 16),
           items: items.map((String val) {

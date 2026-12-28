@@ -68,8 +68,11 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
             'rooms': item['rooms'] ?? 0,
             'lockerNo': item['lockerNo'] ?? 0,
             'price': item['price'] ?? 0.0,
+            'adultPrice': item['adultPrice'] ?? item['price'] ?? 0.0,
+            'childPrice': item['childPrice'],
             'serviceOption': item['serviceOption'] ?? '',
             'imageUrl': item['imageUrl'] ?? '',
+            'videoUrl': item['videoUrl'] ?? '',
             'rating': item['rating'] ?? 4.5,
             'description': item['description'] ?? '',
             'category': item['category'] ?? 'Family',
@@ -233,6 +236,9 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
   Future<void> _handleResortAdded(Map<String, dynamic> resort) async {
     _addActivityLog('New resort added: ${resort['name']}',
         Icons.add_business_outlined, const Color(0xFF0F4C43));
+    setState(() {
+      _resorts.add(resort);
+    });
     try {
       final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
       final response = await http.post(
@@ -246,14 +252,17 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
           'rooms': resort['rooms'],
           'lockerNo': resort['lockerNo'],
           'price': resort['price'],
+          'adultPrice': resort['adultPrice'] ?? resort['price'],
+          'childPrice': resort['childPrice'],
           'serviceOption': resort['serviceOption'],
           'imageUrl': resort['imageUrl'],
+          'videoUrl': resort['videoUrl'],
           'rating': resort['rating'],
           'description': resort['description'],
-          'veg': resort['foodDetails']?['veg'] ?? false,
-          'nonVeg': resort['foodDetails']?['nonVeg'] ?? false,
-          'breakfast': resort['foodDetails']?['breakfast'] ?? false,
-          'breaksnacks': resort['foodDetails']?['breaksnacks'] ?? false,
+          'veg': resort['foodDetails']?['veg'] ?? resort['veg'] ?? false,
+          'nonVeg': resort['foodDetails']?['nonVeg'] ?? resort['nonVeg'] ?? false,
+          'breakfast': resort['foodDetails']?['breakfast'] ?? resort['breakfast'] ?? false,
+          'breaksnacks': resort['foodDetails']?['breaksnacks'] ?? resort['breaksnacks'] ?? false,
           'category': resort['category'],
         }),
       );
@@ -268,6 +277,11 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
   Future<void> _handleResortUpdated(int index, Map<String, dynamic> resort) async {
     _addActivityLog('Resort updated: ${resort['name']}',
         Icons.edit_outlined, const Color(0xFFE5A93C));
+    if (index >= 0 && index < _resorts.length) {
+      setState(() {
+        _resorts[index] = resort;
+      });
+    }
     try {
       final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
       final response = await http.put(
@@ -281,14 +295,17 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
           'rooms': resort['rooms'],
           'lockerNo': resort['lockerNo'],
           'price': resort['price'],
+          'adultPrice': resort['adultPrice'] ?? resort['price'],
+          'childPrice': resort['childPrice'],
           'serviceOption': resort['serviceOption'],
           'imageUrl': resort['imageUrl'],
+          'videoUrl': resort['videoUrl'],
           'rating': resort['rating'],
           'description': resort['description'],
-          'veg': resort['foodDetails']?['veg'] ?? false,
-          'nonVeg': resort['foodDetails']?['nonVeg'] ?? false,
-          'breakfast': resort['foodDetails']?['breakfast'] ?? false,
-          'breaksnacks': resort['foodDetails']?['breaksnacks'] ?? false,
+          'veg': resort['foodDetails']?['veg'] ?? resort['veg'] ?? false,
+          'nonVeg': resort['foodDetails']?['nonVeg'] ?? resort['nonVeg'] ?? false,
+          'breakfast': resort['foodDetails']?['breakfast'] ?? resort['breakfast'] ?? false,
+          'breaksnacks': resort['foodDetails']?['breaksnacks'] ?? resort['breaksnacks'] ?? false,
           'category': resort['category'],
         }),
       );

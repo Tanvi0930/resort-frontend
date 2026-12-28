@@ -5,6 +5,7 @@ import 'admin_components.dart';
 
 class AdminDashboardView extends StatelessWidget {
   final List<Map<String, dynamic>> resorts;
+  final List<Map<String, dynamic>> locations;
   final List<Map<String, dynamic>> users;
   final List<Map<String, dynamic>> bookings;
   final List<Map<String, dynamic>> activities;
@@ -13,6 +14,7 @@ class AdminDashboardView extends StatelessWidget {
   const AdminDashboardView({
     super.key,
     required this.resorts,
+    this.locations = const [],
     required this.users,
     required this.bookings,
     required this.activities,
@@ -121,67 +123,41 @@ class AdminDashboardView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Live Overview Banner Card
-          _buildLiveOverviewBanner(),
-          const SizedBox(height: 20),
+
+
+          // Top Metric Stats Grid
+          _buildStatsGrid(isDesktop, isTablet, !isDesktop && !isTablet, totalResorts, totalRooms, totalBookingsCount, displayEarnings),
+          const SizedBox(height: 24),
 
           // Quick Actions Grid
           _buildQuickActionsCard(),
-          const SizedBox(height: 24),
-
-          // Recent Bookings List
-          if (!isDesktop && !isTablet) ...[
-            _buildRecentBookingsCard(),
-            const SizedBox(height: 24),
-          ],
-
-          // Bottom Mini Metrics Row
-          _buildBottomMetricsRow(),
           const SizedBox(height: 28),
 
-          // Charts & Tables Section
-          Text(
-            'System Charts & Reports',
-            style: GoogleFonts.inter(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: const Color(0xFF1E2D27),
-            ),
+          // System Activity & Overview Section
+          Row(
+            children: [
+              Container(
+                width: 4,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F4C43),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'System Activity & Overview',
+                style: GoogleFonts.inter(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFF1E2D27),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
 
           if (isDesktop) ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 3, child: _buildBookingsOverviewCard(days, bookingCountsThisWeek, bookingCountsLastWeek, maxBookingsCount)),
-                const SizedBox(width: 20),
-                Expanded(flex: 2, child: _buildBookingsByStatusCard()),
-                const SizedBox(width: 20),
-                Expanded(flex: 2, child: _buildRecentBookingsCard()),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 3, child: _buildTopPerformingResortsCard()),
-                const SizedBox(width: 20),
-                Expanded(flex: 3, child: _buildEarningsOverviewCard(days, earningsValues, maxEarnings)),
-                const SizedBox(width: 20),
-                Expanded(flex: 2, child: _buildRecentActivitiesCard()),
-              ],
-            ),
-          ] else if (isTablet) ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 1, child: _buildBookingsOverviewCard(days, bookingCountsThisWeek, bookingCountsLastWeek, maxBookingsCount)),
-                const SizedBox(width: 20),
-                Expanded(flex: 1, child: _buildBookingsByStatusCard()),
-              ],
-            ),
-            const SizedBox(height: 20),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -190,26 +166,19 @@ class AdminDashboardView extends StatelessWidget {
                 Expanded(flex: 1, child: _buildTopPerformingResortsCard()),
               ],
             ),
-            const SizedBox(height: 20),
+          ] else if (isTablet) ...[
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(flex: 1, child: _buildEarningsOverviewCard(days, earningsValues, maxEarnings)),
+                Expanded(flex: 1, child: _buildRecentBookingsCard()),
                 const SizedBox(width: 20),
-                Expanded(flex: 1, child: _buildRecentActivitiesCard()),
+                Expanded(flex: 1, child: _buildTopPerformingResortsCard()),
               ],
             ),
           ] else ...[
-            // Mobile (vertical stack of remaining views)
-            _buildBookingsOverviewCard(days, bookingCountsThisWeek, bookingCountsLastWeek, maxBookingsCount),
-            const SizedBox(height: 20),
-            _buildBookingsByStatusCard(),
+            _buildRecentBookingsCard(),
             const SizedBox(height: 20),
             _buildTopPerformingResortsCard(),
-            const SizedBox(height: 20),
-            _buildEarningsOverviewCard(days, earningsValues, maxEarnings),
-            const SizedBox(height: 20),
-            _buildRecentActivitiesCard(),
           ],
 
           const SizedBox(height: 12),
@@ -221,33 +190,9 @@ class AdminDashboardView extends StatelessWidget {
   // --- STATS GRID BUILDER ---
   Widget _buildStatsGrid(bool isDesktop, bool isTablet, bool isMobile, int totalResorts, int totalRooms, int totalBookingsCount, String displayEarnings) {
     final customersCount = users.where((u) => u['role'] == '1' || u['role'] == null).length;
-    final ownersCount = users.where((u) => u['role'] == '3').length;
-    final pendingCount = resorts.where((r) => r['status'] == 'Pending').length;
-    final activeCount = resorts.where((r) => r['status'] == 'Approved' || r['status'] == null).length;
+    final locationsCount = locations.isNotEmpty ? locations.length : 4;
 
     final cards = [
-      AdminStatCard(
-        title: 'Total Users',
-        value: customersCount.toString(),
-        subtitle: 'Registered customers',
-        icon: Icons.people_alt_rounded,
-        iconBg: const Color(0xFFEEF2FF),
-        iconColor: const Color(0xFF4F46E5),
-        trendText: '+14%',
-        isPositiveTrend: true,
-        onTap: () => onNavigate(3),
-      ),
-      AdminStatCard(
-        title: 'Resort Owners',
-        value: ownersCount.toString(),
-        subtitle: 'Verified property owners',
-        icon: Icons.badge_rounded,
-        iconBg: const Color(0xFFF0FDF4),
-        iconColor: const Color(0xFF166534),
-        trendText: '+8%',
-        isPositiveTrend: true,
-        onTap: () => onNavigate(5),
-      ),
       AdminStatCard(
         title: 'Total Resorts',
         value: totalResorts.toString(),
@@ -257,7 +202,18 @@ class AdminDashboardView extends StatelessWidget {
         iconColor: const Color(0xFFD97706),
         trendText: '+12%',
         isPositiveTrend: true,
-        onTap: () => onNavigate(4),
+        onTap: () => onNavigate(1),
+      ),
+      AdminStatCard(
+        title: 'Locations',
+        value: locationsCount.toString(),
+        subtitle: 'Cities & pincodes',
+        icon: Icons.location_on_rounded,
+        iconBg: const Color(0xFFF0FDF4),
+        iconColor: const Color(0xFF166534),
+        trendText: '+8%',
+        isPositiveTrend: true,
+        onTap: () => onNavigate(2),
       ),
       AdminStatCard(
         title: 'Total Bookings',
@@ -268,38 +224,16 @@ class AdminDashboardView extends StatelessWidget {
         iconColor: const Color(0xFF0284C7),
         trendText: '+19%',
         isPositiveTrend: true,
-        onTap: () => onNavigate(2),
+        onTap: () => onNavigate(3),
       ),
       AdminStatCard(
-        title: 'Total Revenue',
-        value: displayEarnings,
-        subtitle: 'Gross booking revenue',
-        icon: Icons.payments_rounded,
-        iconBg: const Color(0xFFECFDF5),
-        iconColor: const Color(0xFF059669),
-        trendText: '+24%',
-        isPositiveTrend: true,
-        onTap: () => onNavigate(8),
-      ),
-      AdminStatCard(
-        title: 'Pending Approvals',
-        value: pendingCount.toString(),
-        subtitle: 'Resorts awaiting review',
-        icon: Icons.hourglass_top_rounded,
-        iconBg: const Color(0xFFFFF7ED),
-        iconColor: const Color(0xFFEA580C),
-        trendText: pendingCount > 0 ? 'Needs Action' : 'All Clear',
-        isPositiveTrend: pendingCount == 0,
-        onTap: () => onNavigate(4),
-      ),
-      AdminStatCard(
-        title: 'Active Listings',
-        value: activeCount.toString(),
-        subtitle: 'Bookable resorts',
-        icon: Icons.check_circle_rounded,
-        iconBg: const Color(0xFFF5F3FF),
-        iconColor: const Color(0xFF7C3AED),
-        trendText: 'Live',
+        title: 'Registered Guests',
+        value: customersCount.toString(),
+        subtitle: 'User accounts',
+        icon: Icons.people_alt_rounded,
+        iconBg: const Color(0xFFEEF2FF),
+        iconColor: const Color(0xFF4F46E5),
+        trendText: '+14%',
         isPositiveTrend: true,
         onTap: () => onNavigate(4),
       ),
@@ -307,7 +241,7 @@ class AdminDashboardView extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final crossCount = isDesktop ? 4 : (isTablet ? 3 : 2);
+        final crossCount = isDesktop ? 4 : (isTablet ? 2 : 2);
         return GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -315,7 +249,7 @@ class AdminDashboardView extends StatelessWidget {
             crossAxisCount: crossCount,
             crossAxisSpacing: 16,
             mainAxisSpacing: 16,
-            childAspectRatio: isDesktop ? 1.6 : (isTablet ? 1.4 : 1.1),
+            childAspectRatio: isDesktop ? 1.85 : (isTablet ? 1.55 : 1.35),
           ),
           itemCount: cards.length,
           itemBuilder: (context, index) => cards[index],
@@ -429,8 +363,15 @@ class AdminDashboardView extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withOpacity(0.08)),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.grey.withOpacity(0.05)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 15,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -549,8 +490,15 @@ class AdminDashboardView extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.grey.withOpacity(0.05)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 15,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -649,12 +597,12 @@ class AdminDashboardView extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.grey.withOpacity(0.08), width: 1.5),
+        border: Border.all(color: Colors.grey.withOpacity(0.05)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.01),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 15,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
@@ -853,8 +801,15 @@ class AdminDashboardView extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.grey.withOpacity(0.05)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 15,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -897,24 +852,7 @@ class AdminDashboardView extends StatelessWidget {
                         style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        r['imageUrl'] ?? '',
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            width: 44,
-                            height: 44,
-                            color: Colors.grey.shade200,
-                            child: const Icon(Icons.villa_outlined, size: 20, color: Colors.grey),
-                          );
-                        },
-                      ),
-                    ),
+
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -1060,193 +998,120 @@ class AdminDashboardView extends StatelessWidget {
       ],
     );
   }
-
-  // --- LIST 3: RECENT ACTIVITIES LOG ---
-  Widget _buildRecentActivitiesCard() {
-    return Container(
-      height: 320,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.08)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Recent Activities',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E2D27)),
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: ListView.separated(
-              itemCount: activities.length > 5 ? 5 : activities.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final act = activities[index];
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: (act['color'] as Color).withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(act['icon'] as IconData, size: 14, color: act['color'] as Color),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            act['title'] ?? '',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF1E2D27)),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            act['time'] ?? '',
-                            style: const TextStyle(fontSize: 9, color: Colors.grey),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   // --- QUICK ACTIONS ---
   Widget _buildQuickActionsCard() {
     final actions = [
-      {'icon': Icons.villa_outlined, 'label': 'Resorts Audit', 'index': 4, 'color': const Color(0xFF0F4C43), 'bg': const Color(0xFFF0F4F2)},
-      {'icon': Icons.location_on_outlined, 'label': 'Locations', 'index': 1, 'color': const Color(0xFFE5A93C), 'bg': const Color(0xFFFDF5E6)},
-      {'icon': Icons.calendar_today_outlined, 'label': 'Bookings Log', 'index': 2, 'color': const Color(0xFF5A93E5), 'bg': const Color(0xFFEEF4FC)},
-      {'icon': Icons.people_outline, 'label': 'Platform Guests', 'index': 3, 'color': const Color(0xFFE57373), 'bg': const Color(0xFFFDECEA)},
-      {'icon': Icons.storefront_outlined, 'label': 'Resort Owners', 'index': 5, 'color': Colors.purple, 'bg': const Color(0xFFF3E5F5)},
-      {'icon': Icons.gpp_good_outlined, 'label': 'Verification', 'index': 6, 'color': Colors.teal, 'bg': const Color(0xFFE0F2F1)},
-      {'icon': Icons.campaign_outlined, 'label': 'Promo Codes', 'index': 7, 'color': Colors.pink, 'bg': const Color(0xFFFCE4EC)},
-      {'icon': Icons.account_balance_wallet_outlined, 'label': 'Payouts', 'index': 8, 'color': Colors.indigo, 'bg': const Color(0xFFE8EAF6)},
-      {'icon': Icons.chat_bubble_outline, 'label': 'Support Tickets', 'index': 11, 'color': Colors.brown, 'bg': const Color(0xFFEFEBE9)},
-      {'icon': Icons.notification_important_outlined, 'label': 'Notifications', 'index': 12, 'color': Colors.orange, 'bg': const Color(0xFFFFF3E0)},
-      {'icon': Icons.analytics_outlined, 'label': 'Analytics', 'index': 10, 'color': Colors.blueGrey, 'bg': const Color(0xFFECEFF1)},
-      {'icon': Icons.help_outline, 'label': 'Content FAQs', 'index': 9, 'color': Colors.cyan, 'bg': const Color(0xFFE0F7FA)},
-      {'icon': Icons.security_outlined, 'label': 'Security Audits', 'index': 13, 'color': Colors.red, 'bg': const Color(0xFFFFEBEE)},
-      {'icon': Icons.settings_outlined, 'label': 'System Settings', 'index': 14, 'color': Colors.blueGrey.shade800, 'bg': const Color(0xFFEEEEEE)},
+      {
+        'icon': Icons.holiday_village_rounded,
+        'label': 'Resorts',
+        'index': 1,
+        'color': const Color(0xFFD97706),
+        'bg': const Color(0xFFFEF3C7),
+      },
+      {
+        'icon': Icons.location_on_rounded,
+        'label': 'Locations',
+        'index': 2,
+        'color': const Color(0xFF166534),
+        'bg': const Color(0xFFF0FDF4),
+      },
+      {
+        'icon': Icons.book_online_rounded,
+        'label': 'Bookings',
+        'index': 3,
+        'color': const Color(0xFF0284C7),
+        'bg': const Color(0xFFE0F2FE),
+      },
+      {
+        'icon': Icons.people_alt_rounded,
+        'label': 'Users',
+        'index': 4,
+        'color': const Color(0xFF4F46E5),
+        'bg': const Color(0xFFEEF2FF),
+      },
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Quick Actions',
-                  style: GoogleFonts.inter(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF1E2D27),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Launch any module instantly',
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    color: Colors.grey,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            childAspectRatio: 0.95,
+        Text(
+          'Quick Actions',
+          style: GoogleFonts.inter(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: const Color(0xFF0F172A),
           ),
-          itemCount: actions.length,
-          itemBuilder: (context, idx) {
-            final act = actions[idx];
-            return _buildQuickActionButton(
-              act['icon'] as IconData,
-              act['label'] as String,
-              act['color'] as Color,
-              act['bg'] as Color,
-              () => onNavigate(act['index'] as int),
-            );
-          },
+        ),
+        const SizedBox(height: 12),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Row(
+            children: actions.map((act) {
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: _buildQuickActionButton(
+                    act['icon'] as IconData,
+                    act['label'] as String,
+                    act['color'] as Color,
+                    act['bg'] as Color,
+                    () => onNavigate(act['index'] as int),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
         ),
       ],
     );
   }
 
   Widget _buildQuickActionButton(IconData icon, String label, Color color, Color bg, VoidCallback onTap) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withOpacity(0.08), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.01),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color.withValues(alpha: 0.2), width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: color.withValues(alpha: 0.08),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: bg,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(icon, color: color, size: 20),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF1E2D27),
-                  ),
-                ),
-              ],
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(14),
+              hoverColor: color.withValues(alpha: 0.1),
+              splashColor: color.withValues(alpha: 0.15),
+              child: Center(
+                child: Icon(icon, color: color, size: 24),
+              ),
             ),
           ),
         ),
-      ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.inter(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF0F172A),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1299,108 +1164,6 @@ class AdminDashboardView extends StatelessWidget {
     );
   }
 
-  Widget _buildLiveOverviewBanner() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF0F4C43), Color(0xFF197365)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F4C43).withOpacity(0.2),
-            blurRadius: 16,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '• LIVE OVERVIEW',
-                style: GoogleFonts.inter(
-                  color: Colors.white.withOpacity(0.85),
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.trending_up, color: Colors.white, size: 14),
-                    const SizedBox(width: 4),
-                    Text(
-                      '+18% MoM',
-                      style: GoogleFonts.inter(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Good Morning 👋',
-            style: GoogleFonts.inter(
-              color: Colors.white,
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Your resort portfolio is performing well',
-            style: GoogleFonts.inter(
-              color: Colors.white.withOpacity(0.85),
-              fontSize: 14,
-            ),
-          ),
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.15),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.calendar_today_outlined, size: 14, color: Colors.white),
-                const SizedBox(width: 8),
-                Text(
-                  '20 May 2025 — 26 May 2025',
-                  style: GoogleFonts.inter(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _buildSearchBar() {
     return Row(
