@@ -108,7 +108,22 @@ class _LoginScreenState extends State<LoginScreen> {
           ));
         }
       } else if (loginRes.statusCode == 404) {
-        AppToast.show(context, 'User not found. Please register first.', type: ToastType.warning);
+        // Check if user exists with this phone before sending to register
+        try {
+          final checkRes = await http.get(Uri.parse('$_baseUrl/api/auth/users'));
+          if (checkRes.statusCode == 200) {
+            final users = jsonDecode(checkRes.body) as List;
+            final exists = users.any((u) =>
+              u['emailOrPhone']?.toString() == phone ||
+              u['phone']?.toString() == phone
+            );
+            if (exists && mounted) {
+              AppToast.show(context, 'Account found but login failed. Contact admin.', type: ToastType.error);
+              return;
+            }
+          }
+        } catch (_) {}
+        AppToast.show(context, 'No account found. Please register first.', type: ToastType.warning);
         if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen()));
       } else {
         AppToast.show(context, jsonDecode(loginRes.body)['message'] ?? 'Login failed', type: ToastType.error);

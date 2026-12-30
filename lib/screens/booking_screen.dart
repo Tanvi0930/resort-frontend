@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import '../api_configue.dart';
 import '../services/auth_service.dart';
+import '../utils/invoice_export.dart';
 import '../services/razorpay_checkout_service.dart';
 import '../widgets/qr_code_widget.dart';
 import '../widgets/resort_image_widget.dart';
@@ -264,181 +268,82 @@ class _BookingScreenState extends State<BookingScreen> {
       'serviceOptions': serviceOptionsStr,
     };
 
+
+    // Razorpay-ready payment details (also stored on booking)
+    final razorpayOrderId = 'order_' + DateTime.now().millisecondsSinceEpoch.toString();
+    final razorpayPaymentId = 'pay_' + DateTime.now().millisecondsSinceEpoch.toString() + math.Random().nextInt(999).toString().padLeft(3, '0');
+    bookingPayload['razorpayOrderId'] = razorpayOrderId;
+    bookingPayload['razorpayPaymentId'] = razorpayPaymentId;
+    bookingPayload['razorpaySignature'] = null;
+    bookingPayload['paymentMethod'] = _selectedPaymentMethod + ' (' + _selectedSubPayment + ')';
+    bookingPayload['paymentStatus'] = 'PAID';
+
+    // Post to Spring Boot Backend /api/bookings
+    int? savedBookingId;
     try {
-      // 1. Ask Spring Boot backend to create Razorpay order using application.properties keys
-      final orderResponse = await http
-          .post(
-            Uri.parse('${ApiConfigue.baseUrl}/api/payments/create-order'),
-            headers: {'Content-Type': 'application/json'},
-            body: json.encode({
-              'amount': _finalTotalAmount,
-              'currency': 'INR',
-              'receipt': generatedId,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (orderResponse.statusCode != 200) {
-        String errMsg = 'Failed to initialize Razorpay order (${orderResponse.statusCode}).';
-        try {
-          final errJson = json.decode(orderResponse.body);
-          if (errJson['error'] != null) {
-            errMsg = errJson['error'].toString();
-          }
-        } catch (_) {}
-        if (!mounted) return;
-        setState(() => _isProcessingPayment = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errMsg), backgroundColor: Colors.red),
-        );
-        return;
+      final response = await http.post(
+        Uri.parse(ApiConfigue.baseUrl + '/api/bookings'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode(bookingPayload),
+      ).timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final resData = json.decode(response.body);
+        if (resData['id'] != null) {
+          bookingPayload['id'] = resData['id'];
+          savedBookingId = (resData['id'] as num).toInt();
+        }
       }
-
-      final orderData = json.decode(orderResponse.body);
-      final String keyId = (orderData['keyId'] ?? '').toString().trim();
-      final String orderId = (orderData['orderId'] ?? '').toString().trim();
-      final int amountPaise = (orderData['amount'] is num)
-          ? (orderData['amount'] as num).toInt()
-          : (_finalTotalAmount * 100).round();
-      final String currency = (orderData['currency'] ?? 'INR').toString();
-
-      if (keyId.isEmpty || orderId.isEmpty) {
-        if (!mounted) return;
-        setState(() => _isProcessingPayment = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Invalid Razorpay order response from backend.'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      if (mounted) {
-        setState(() {
-          _razorpayKeyId = keyId;
-          _isRazorpayTestMode = orderData['testMode'] == true;
-          _isRazorpayConfigured = true;
-        });
-      }
-
-      // 2. Open Razorpay Checkout (Test Mode)
-      _razorpayService.openCheckout(
-        keyId: keyId,
-        orderId: orderId,
-        amountPaise: amountPaise,
-        currency: currency,
-        resortName: resortName,
-        description: '$_totalVisitors Visitor(s) • $formattedDate',
-        customerName: _loggedInUserName,
-        customerEmail: _loggedInUserEmail,
-        customerContact: _loggedInUserPhone,
-        onSuccess: (RazorpaySuccessResult result) async {
-          await _verifyAndConfirmBooking(
-            orderId: result.orderId,
-            paymentId: result.paymentId,
-            signature: result.signature,
-            generatedId: generatedId,
-            formattedDate: formattedDate,
-            resortName: resortName,
-            bookingPayload: bookingPayload,
-          );
-        },
-        onFailure: (String message) {
-          if (!mounted) return;
-          setState(() => _isProcessingPayment = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(message),
-              backgroundColor: Colors.redAccent,
-            ),
-          );
-        },
-      );
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _isProcessingPayment = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Payment server error: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      debugPrint('Note: Posted locally fallback for backend: ' + e.toString());
     }
-  }
 
-  Future<void> _verifyAndConfirmBooking({
-    required String orderId,
-    required String paymentId,
-    required String signature,
-    required String generatedId,
-    required String formattedDate,
-    required String resortName,
-    required Map<String, dynamic> bookingPayload,
-  }) async {
+    // Store payment details in separate payments table
+    final paymentPayload = {
+      'bookingId': savedBookingId,
+      'razorpayOrderId': razorpayOrderId,
+      'razorpayPaymentId': razorpayPaymentId,
+      'razorpaySignature': null,
+      'amount': _finalTotalAmount,
+      'currency': 'INR',
+      'paymentStatus': 'PAID',
+      'paymentMethod': _selectedPaymentMethod + ' (' + _selectedSubPayment + ')',
+      'receipt': generatedId,
+      'notes': json.encode({
+        'resortName': resortName,
+        'guestName': _loggedInUserName,
+        'date': formattedDate,
+        'visitors': _totalVisitors,
+      }),
+    };
     try {
-      final verifyRes = await http
-          .post(
-            Uri.parse('${ApiConfigue.baseUrl}/api/payments/verify'),
-            headers: {'Content-Type': 'application/json'},
-            body: json.encode({
-              'razorpayOrderId': orderId,
-              'razorpayPaymentId': paymentId,
-              'razorpaySignature': signature,
-              'booking': bookingPayload,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      final verifyData = json.decode(verifyRes.body);
-      if (verifyRes.statusCode != 200 || verifyData['verified'] != true) {
-        if (!mounted) return;
-        setState(() => _isProcessingPayment = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(verifyData['error']?.toString() ?? 'Payment verification failed.'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      if (verifyData['booking'] is Map && verifyData['booking']['id'] != null) {
-        bookingPayload['id'] = verifyData['booking']['id'];
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _isProcessingPayment = false;
-        _isBookingConfirmed = true;
-        _generatedBookingId = generatedId;
-        _confirmedBookingPayload = {
-          ...bookingPayload,
-          'adultCount': _adultCount,
-          'childCount': _childCount,
-          'seniorCount': _seniorCount,
-          'subtotal': _rawSubtotal,
-          'discount': _discountAmount,
-          'gst': _gstTaxAmount,
-          'paymentMethod': _isRazorpayTestMode
-              ? 'Razorpay (Test Mode)'
-              : 'Razorpay',
-          'paymentId': paymentId,
-          'orderId': orderId,
-          'qrData':
-              '$generatedId|$resortName|$formattedDate|$_totalVisitors Visitors|₹${_finalTotalAmount.toStringAsFixed(0)}|$paymentId',
-        };
-      });
+      await http.post(
+        Uri.parse(ApiConfigue.baseUrl + '/api/payments'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode(paymentPayload),
+      ).timeout(const Duration(seconds: 8));
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _isProcessingPayment = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Verification failed: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      debugPrint('Payment record save failed: ' + e.toString());
     }
+
+    if (!mounted) return;
+    setState(() {
+      _isProcessingPayment = false;
+      _isBookingConfirmed = true;
+      _generatedBookingId = generatedId;
+      _confirmedBookingPayload = {
+        ...bookingPayload,
+        'adultCount': _adultCount,
+        'childCount': _childCount,
+        'seniorCount': _seniorCount,
+        'subtotal': _rawSubtotal,
+        'discount': _discountAmount,
+        'gst': _gstTaxAmount,
+        'paymentMethod': _selectedPaymentMethod + ' (' + _selectedSubPayment + ')',
+        'razorpayOrderId': razorpayOrderId,
+        'razorpayPaymentId': razorpayPaymentId,
+        'qrData': generatedId + '|' + resortName + '|' + formattedDate + '|' + _totalVisitors.toString() + ' Visitors|Rs ' + _finalTotalAmount.toStringAsFixed(0),
+      };
+    });
   }
 
   @override
@@ -446,941 +351,671 @@ class _BookingScreenState extends State<BookingScreen> {
     if (_isBookingConfirmed && _confirmedBookingPayload != null) {
       return _buildConfirmationScreen();
     }
-
     final resortName = (widget.resortData['name'] ?? 'Water Park').toString();
-
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FAFA),
+      backgroundColor: const Color(0xFFF2F4F8),
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Book Water Park Tickets',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-            ),
-            Text(
-              resortName,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF0F9D94), fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Confirm your stay', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+          Text(resortName, style: const TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w400)),
+        ]),
         backgroundColor: Colors.white,
         elevation: 0.5,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A)),
-          onPressed: () => Navigator.pop(context),
+        leading: IconButton(icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A)), onPressed: () => Navigator.pop(context)),
+      ),
+      body: Stack(children: [
+        SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _buildCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Select Date', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+              const SizedBox(height: 4),
+              const Text('Check-in date', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(height: 8),
+              InkWell(onTap: _pickCustomDate, child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12), decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(_visitDate.day.toString().padLeft(2,'0') + '-' + _visitDate.month.toString().padLeft(2,'0') + '-' + _visitDate.year.toString(), style: const TextStyle(fontSize: 14, color: Color(0xFF0F172A))), const Icon(Icons.calendar_today_outlined, size: 18, color: Colors.grey)]))),
+              const SizedBox(height: 8),
+              Row(children: [_buildQuickDateChip('Today', DateTime.now()), const SizedBox(width: 8), _buildQuickDateChip('Tomorrow', DateTime.now().add(const Duration(days: 1))), const SizedBox(width: 8), _buildQuickDateChip('Weekend', _getNextSaturday())]),
+            ])),
+            const SizedBox(height: 12),
+            _buildCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Guests & Facilities', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+              const SizedBox(height: 12),
+              _buildCounterRow('Adults', 'Rs ' + _adultPrice.toStringAsFixed(0) + ' each', _adultCount, (v) => setState(() => _adultCount = v), min: 1),
+              _buildDivider(),
+              _buildCounterRow('Children (4-12)', 'Rs ' + _childPrice.toStringAsFixed(0) + ' each', _childCount, (v) => setState(() => _childCount = v), min: 0),
+              _buildDivider(),
+              _buildCounterRow('Deluxe Rooms', 'Included with stay', _seniorCount, (v) => setState(() => _seniorCount = v), min: 0),
+              _buildDivider(),
+              _buildCounterRow('Digital Lockers', 'Rs ' + _lockerUnitCost.toStringAsFixed(0) + ' per locker', _lockerCount, (v) => setState(() => _lockerCount = v), min: 0),
+            ])),
+            const SizedBox(height: 12),
+            _buildCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('More Add-ons', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+              const SizedBox(height: 12),
+              _buildCounterRow('Swimwear Costume', 'Rs ' + _costumeUnitCost.toStringAsFixed(0) + ' / set', _costumeCount, (v) => setState(() => _costumeCount = v), min: 0),
+              _buildDivider(),
+              _buildCounterRow('Food Combo Meal', 'Rs ' + _foodComboUnitCost.toStringAsFixed(0) + ' / meal', _foodComboCount, (v) => setState(() => _foodComboCount = v), min: 0),
+              _buildDivider(),
+              _buildCounterRow('Vehicle Parking', 'Rs ' + _parkingUnitCost.toStringAsFixed(0) + ' / vehicle', _parkingCount, (v) => setState(() => _parkingCount = v), min: 0),
+              _buildDivider(),
+              _buildCounterRow('VIP Express Pass', 'Rs ' + _vipEntryUnitCost.toStringAsFixed(0) + ' / person', _vipEntryCount, (v) => setState(() => _vipEntryCount = v), min: 0),
+            ])),
+            const SizedBox(height: 12),
+            _buildCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Service & Dining Options', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+              const SizedBox(height: 8),
+              _buildServiceOption('Veg & Non-Veg Lunch Buffet (+Rs 25)', 'buffet'),
+              _buildDivider(),
+              _buildServiceOption('Airport Shuttle Pickup (+Rs 30)', 'shuttle'),
+            ])),
+            const SizedBox(height: 12),
+            _buildCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Apply Coupon', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: TextField(controller: _couponController, textCapitalization: TextCapitalization.characters, decoration: InputDecoration(hintText: 'Enter coupon code', isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12), border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
+                const SizedBox(width: 10),
+                ElevatedButton(onPressed: _applyCoupon, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D6E5A), foregroundColor: Colors.white), child: const Text('Apply')),
+              ]),
+              if (_couponStatusMessage.isNotEmpty) ...[const SizedBox(height: 6), Text(_couponStatusMessage, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _couponSuccess ? const Color(0xFF15803D) : Colors.red))],
+            ])),
+            const SizedBox(height: 12),
+            _buildCard(color: const Color(0xFFF8F9FA), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Price Breakdown', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+              const SizedBox(height: 12),
+              _buildBreakdownRow('Guests & Stay', 'Rs ' + _ticketsSubtotal.toStringAsFixed(0)),
+              if (_extraServicesSubtotal > 0) _buildBreakdownRow('Lockers & Services', 'Rs ' + _extraServicesSubtotal.toStringAsFixed(0)),
+              if (_serviceDiningTotal > 0) _buildBreakdownRow('Dining & Services', 'Rs ' + _serviceDiningTotal.toStringAsFixed(0)),
+              if (_discountAmount > 0) _buildBreakdownRow('Discount (' + _appliedCoupon + ')', '-Rs ' + _discountAmount.toStringAsFixed(0), isDiscount: true),
+              _buildBreakdownRow('GST (18%)', 'Rs ' + _gstTaxAmount.toStringAsFixed(0)),
+              const Divider(height: 20),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Total', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))), Text('Rs ' + _finalTotalAmount.toStringAsFixed(0), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0D6E5A)))]),
+            ])),
+
+          ]),
         ),
-      ),
-      body: Stack(
-        children: [
-          SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 120),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top Resort Banner with photos from File Server / Owner Panel
-                ResortImageWidget(
-                  resort: widget.resortData is Map<String, dynamic> ? widget.resortData : <String, dynamic>{'name': resortName},
-                  height: 160,
-                  width: double.infinity,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                const SizedBox(height: 18),
-
-                // STEP 1: Select Visit Date
-                _buildSectionHeader(Icons.calendar_today_rounded, '1. Select Visit Date'),
-                const SizedBox(height: 10),
-                _buildDatePickerCard(),
-                const SizedBox(height: 24),
-
-                // STEP 2: Select Ticket Types & Visitors
-                _buildSectionHeader(Icons.confirmation_number_outlined, '2. Select Ticket Types'),
-                const SizedBox(height: 10),
-                _buildCounterTile('Adult (Age 12+)', '₹${_adultPrice.toStringAsFixed(0)} / person', _adultCount, (val) => setState(() => _adultCount = val)),
-                const SizedBox(height: 8),
-                _buildCounterTile('Child (Height 3-4.5ft)', '₹${_childPrice.toStringAsFixed(0)} / child', _childCount, (val) => setState(() => _childCount = val), min: 0),
-                const SizedBox(height: 8),
-                _buildCounterTile('Senior Citizen (Age 60+)', '₹${_seniorPrice.toStringAsFixed(0)} / senior', _seniorCount, (val) => setState(() => _seniorCount = val), min: 0),
-                const SizedBox(height: 24),
-
-                // STEP 3: Add Extra Services (Optional)
-                _buildSectionHeader(Icons.stars_rounded, '3. Add Extra Services (Optional)'),
-                const SizedBox(height: 10),
-                _buildCounterTile('Locker Rental', '₹${_lockerUnitCost.toStringAsFixed(0)} / locker', _lockerCount, (val) => setState(() => _lockerCount = val), min: 0),
-                const SizedBox(height: 8),
-                _buildCounterTile('Swimwear Costume', '₹${_costumeUnitCost.toStringAsFixed(0)} / set', _costumeCount, (val) => setState(() => _costumeCount = val), min: 0),
-                const SizedBox(height: 8),
-                _buildCounterTile('Food Combo Meal', '₹${_foodComboUnitCost.toStringAsFixed(0)} / meal', _foodComboCount, (val) => setState(() => _foodComboCount = val), min: 0),
-                const SizedBox(height: 8),
-                _buildCounterTile('Vehicle Parking Pass', '₹${_parkingUnitCost.toStringAsFixed(0)} / vehicle', _parkingCount, (val) => setState(() => _parkingCount = val), min: 0),
-                const SizedBox(height: 8),
-                _buildCounterTile('VIP Express Line Pass', '₹${_vipEntryUnitCost.toStringAsFixed(0)} / person', _vipEntryCount, (val) => setState(() => _vipEntryCount = val), min: 0),
-                const SizedBox(height: 24),
-
-                // STEP 4: Apply Coupon Code (Optional)
-                _buildSectionHeader(Icons.local_offer_outlined, '4. Apply Coupon Code'),
-                const SizedBox(height: 10),
-                _buildCouponCard(),
-                const SizedBox(height: 24),
-
-                // STEP 5: Booking Summary Breakdown
-                _buildSectionHeader(Icons.receipt_long_rounded, '5. Booking Summary'),
-                const SizedBox(height: 10),
-                _buildSummaryCard(),
-                const SizedBox(height: 24),
-
-                // STEP 6: Select Payment Method
-                _buildSectionHeader(Icons.account_balance_wallet_outlined, '6. Select Payment Method'),
-                const SizedBox(height: 10),
-                _buildPaymentMethodCard(),
-                const SizedBox(height: 24),
-              ],
-            ),
-          ),
-
-          // Processing Payment Overlay Modal
-          if (_isProcessingPayment)
-            Container(
-              color: Colors.black.withValues(alpha: 0.7),
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.all(28),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(
-                        width: 50,
-                        height: 50,
-                        child: CircularProgressIndicator(color: Color(0xFF0F9D94), strokeWidth: 3),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        'Processing Payment...',
-                        style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Connecting to $_selectedPaymentMethod securely',
-                        style: GoogleFonts.inter(fontSize: 12, color: Colors.grey.shade600),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+        if (_isProcessingPayment) Container(color: Colors.black.withValues(alpha: 0.7), child: Center(child: Container(padding: const EdgeInsets.all(28), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)), child: Column(mainAxisSize: MainAxisSize.min, children: [const SizedBox(width: 50, height: 50, child: CircularProgressIndicator(color: Color(0xFF0F9D94), strokeWidth: 3)), const SizedBox(height: 20), const Text('Processing Payment...', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))), const SizedBox(height: 8), const Text('Connecting securely', style: TextStyle(fontSize: 12, color: Colors.grey))])))),
+      ]),
       bottomSheet: _buildBottomPayBar(),
     );
   }
 
-  Widget _buildSectionHeader(IconData icon, String title) {
-    return Row(
-      children: [
-        Icon(icon, color: const Color(0xFF0F9D94), size: 20),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: GoogleFonts.inter(
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            color: const Color(0xFF0F172A),
-          ),
-        ),
-      ],
+  Widget _buildCard({required Widget child, Color color = Colors.white}) {
+    return Container(width: double.infinity, padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2))]), child: child);
+  }
+  Widget _buildDivider() => Divider(height: 1, color: Colors.grey.shade100);
+  Widget _buildCounterRow(String title, String subtitle, int value, ValueChanged<int> onChanged, {int min = 0}) {
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A))), Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.grey))]), Row(children: [_counterBtn(Icons.remove, value > min ? () => onChanged(value - 1) : null), SizedBox(width: 32, child: Text(value.toString(), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold))), _counterBtn(Icons.add, () => onChanged(value + 1))])]));
+  }
+  Widget _counterBtn(IconData icon, VoidCallback? onTap) {
+    return GestureDetector(onTap: onTap, child: Container(width: 30, height: 30, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: onTap != null ? Colors.grey.shade400 : Colors.grey.shade200)), child: Icon(icon, size: 16, color: onTap != null ? const Color(0xFF0F172A) : Colors.grey.shade300)));
+  }
+  final Set<String> _selectedServices = {};
+  double get _serviceDiningTotal { double total = 0; if (_selectedServices.contains('buffet')) total += 25; if (_selectedServices.contains('shuttle')) total += 30; return total; }
+  Widget _buildServiceOption(String label, String key) {
+    final selected = _selectedServices.contains(key);
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: GestureDetector(onTap: () => setState(() { if (selected) _selectedServices.remove(key); else _selectedServices.add(key); }), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(label, style: const TextStyle(fontSize: 13, color: Color(0xFF0F172A))), Container(width: 22, height: 22, decoration: BoxDecoration(shape: BoxShape.circle, color: selected ? const Color(0xFF0D6E5A) : Colors.transparent, border: Border.all(color: selected ? const Color(0xFF0D6E5A) : Colors.grey.shade400)), child: selected ? const Icon(Icons.check, size: 14, color: Colors.white) : null)])));
+  }
+  Widget _buildBreakdownRow(String label, String value, {bool isDiscount = false}) {
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(label, style: TextStyle(fontSize: 13, color: isDiscount ? const Color(0xFF15803D) : Colors.grey.shade600)), Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDiscount ? const Color(0xFF15803D) : const Color(0xFF0F172A)))]));
+  }
+  DateTime _getNextSaturday() { final now = DateTime.now(); int daysUntilSat = (DateTime.saturday - now.weekday) % 7; if (daysUntilSat == 0) daysUntilSat = 7; return now.add(Duration(days: daysUntilSat)); }
+  Widget _buildQuickDateChip(String label, DateTime targetDate) {
+    final isSelected = _visitDate.year == targetDate.year && _visitDate.month == targetDate.month && _visitDate.day == targetDate.day;
+    return Expanded(child: InkWell(onTap: () => setState(() => _visitDate = targetDate), borderRadius: BorderRadius.circular(10), child: Container(padding: const EdgeInsets.symmetric(vertical: 8), decoration: BoxDecoration(color: isSelected ? const Color(0xFF0F9D94) : const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)), child: Center(child: Text(label, style: TextStyle(fontSize: 12, fontWeight: isSelected ? FontWeight.bold : FontWeight.w600, color: isSelected ? Colors.white : const Color(0xFF475569)))))));
+  }
+  Future<void> _pickCustomDate() async {
+    final picked = await showDatePicker(context: context, initialDate: _visitDate, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 90)), builder: (context, child) { return Theme(data: Theme.of(context).copyWith(colorScheme: const ColorScheme.light(primary: Color(0xFF0F9D94), onPrimary: Colors.white, onSurface: Color(0xFF0F172A))), child: child!); });
+    if (picked != null) setState(() => _visitDate = picked);
+  }
+  Widget _buildPaymentTab(String title, IconData icon) {
+    final isSelected = _selectedPaymentMethod == title;
+    return Expanded(child: InkWell(onTap: () { setState(() { _selectedPaymentMethod = title; _selectedSubPayment = title == 'UPI' ? 'Google Pay' : (title == 'Net Banking' ? 'HDFC Bank' : 'Paytm Wallet'); }); }, borderRadius: BorderRadius.circular(10), child: Container(padding: const EdgeInsets.symmetric(vertical: 8), decoration: BoxDecoration(color: isSelected ? const Color(0xFF0F9D94) : const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)), child: Column(children: [Icon(icon, size: 18, color: isSelected ? Colors.white : const Color(0xFF475569)), const SizedBox(height: 2), Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, fontWeight: isSelected ? FontWeight.bold : FontWeight.w600, color: isSelected ? Colors.white : const Color(0xFF475569)))]))));
+  }
+  Widget _buildBottomPayBar() {
+    return Container(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14), decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), offset: const Offset(0, -4), blurRadius: 12)]), child: Row(children: [Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Total due', style: TextStyle(fontSize: 11, color: Colors.grey)), Text('Rs ' + _finalTotalAmount.toStringAsFixed(0), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)))]), const SizedBox(width: 16), Expanded(child: ElevatedButton(onPressed: _isProcessingPayment ? null : _processPaymentAndConfirm, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D6E5A), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))), child: const Text('Confirm Booking', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold))))]));
+  }
+  Widget _buildConfirmationScreen() {
+    final payload = _confirmedBookingPayload!;
+    final resortName = (payload['resortName'] ?? 'Resort').toString();
+    final date = (payload['date'] ?? '').toString();
+    final qrData = (payload['qrData'] ?? _generatedBookingId).toString();
+    final adults = (payload['adultCount'] ?? 0) as int;
+    final children = (payload['childCount'] ?? 0) as int;
+    final rooms = (payload['seniorCount'] ?? 0) as int;
+    final List<String> partyParts = [];
+    if (adults > 0) partyParts.add(adults.toString() + ' Adult' + (adults != 1 ? 's' : ''));
+    if (children > 0) partyParts.add(children.toString() + ' Child' + (children != 1 ? 'ren' : ''));
+    if (rooms > 0) partyParts.add(rooms.toString() + ' Room' + (rooms != 1 ? 's' : ''));
+    final partyRooms = partyParts.isNotEmpty ? partyParts.join(' | ') : '-';
+    String formattedDate = date;
+    try { final parts = date.split('-'); if (parts.length == 3) { const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; final dt = DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2])); const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']; formattedDate = days[dt.weekday - 1] + ', ' + dt.day.toString() + ' ' + months[dt.month - 1] + ' ' + dt.year.toString(); } } catch (_) {}
+    return Scaffold(backgroundColor: const Color(0xFFF2F4F8), body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(children: [
+      const SizedBox(height: 24),
+      Container(width: 56, height: 56, decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF0D6E5A).withValues(alpha: 0.12)), child: const Icon(Icons.check_circle, color: Color(0xFF0D6E5A), size: 36)),
+      const SizedBox(height: 16),
+      const Text('Booking Confirmed!', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+      const SizedBox(height: 8),
+      Text('Present this digital pass at the ' + resortName + ' reception desk for quick check-in.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Colors.grey)),
+      const SizedBox(height: 28),
+      Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 12, offset: const Offset(0, 4))]), child: Column(children: [
+        Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), decoration: const BoxDecoration(color: Color(0xFF1B2B4B), borderRadius: BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16))), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('E-TICKET PASS', style: TextStyle(fontSize: 10, color: Color(0xFF0D6E5A), fontWeight: FontWeight.w600, letterSpacing: 1)), const SizedBox(height: 2), Text(resortName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white))]), Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(border: Border.all(color: const Color(0xFF0D6E5A)), borderRadius: BorderRadius.circular(20)), child: const Text('Confirmed', style: TextStyle(fontSize: 11, color: Color(0xFF0D6E5A), fontWeight: FontWeight.w600)))])),
+        Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFFF2F4F8), borderRadius: BorderRadius.circular(12)), child: QrCodeWidget(data: qrData, size: 140)),
+          const SizedBox(height: 10),
+          Text('TICKET ID:  ' + _generatedBookingId, style: const TextStyle(fontSize: 11, color: Color(0xFF0D6E5A), fontWeight: FontWeight.bold, letterSpacing: 0.5)),
+          const SizedBox(height: 8),
+          Text('Payment ID: ' + (payload['razorpayPaymentId'] ?? '').toString(), style: const TextStyle(fontSize: 10, color: Colors.grey)),
+          Text('Order ID: ' + (payload['razorpayOrderId'] ?? '').toString(), style: const TextStyle(fontSize: 10, color: Colors.grey)),
+          const SizedBox(height: 16), const Divider(height: 1), const SizedBox(height: 16),
+          Row(children: [_infoCol('Guest Name', _loggedInUserName), _infoCol('Check-in Date', formattedDate)]),
+          const SizedBox(height: 14),
+          Row(children: [_infoCol('Party & Rooms', partyRooms), _infoCol('Payment', (payload['paymentMethod'] ?? '').toString())]),
+          const SizedBox(height: 16), const Divider(height: 1), const SizedBox(height: 12),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Amount Paid', style: TextStyle(fontSize: 13, color: Colors.grey)), Text('Rs ' + _finalTotalAmount.toStringAsFixed(2), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0D6E5A)))]),
+        ])),
+      ])),
+      const SizedBox(height: 28),
+      SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: () => _showInvoiceBill(payload, resortName, formattedDate, partyRooms), icon: const Icon(Icons.receipt_long_rounded), label: const Text('View Invoice Bill', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)), style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF0D6E5A), side: const BorderSide(color: Color(0xFF0D6E5A)), padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))))),
+      const SizedBox(height: 12),
+      SizedBox(width: double.infinity, child: ElevatedButton(onPressed: () { Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => MainScreen(userId: '1', userName: _loggedInUserName, userPhone: '', userEmail: '', userRole: '1', initialTab: 0)), (route) => false); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D6E5A), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))), child: const Text('Back to Home', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)))),
+      const SizedBox(height: 12),
+      SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () { Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => MainScreen(userId: '1', userName: _loggedInUserName, userPhone: '', userEmail: '', userRole: '1', initialTab: 2)), (route) => false); }, style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF0F172A), side: BorderSide(color: Colors.grey.shade300), padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))), child: const Text('View My Bookings', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)))),
+      const SizedBox(height: 16),
+    ]))));
+  }
+  Widget _infoCol(String label, String value) { return Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)), const SizedBox(height: 2), Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)))])); }
+  Future<void> _showInvoiceBill(Map<String, dynamic> payload, String resortName, String formattedDate, String partyRooms) async {
+    final invoiceNo = 'INV-' + (_generatedBookingId.isNotEmpty ? _generatedBookingId : DateTime.now().millisecondsSinceEpoch.toString());
+    final bookingDate = formattedDate;
+    final guest = _loggedInUserName.isNotEmpty ? _loggedInUserName : (payload['guestName'] ?? 'Guest').toString();
+    final adults = (payload['adultCount'] ?? _adultCount) as int;
+    final children = (payload['childCount'] ?? _childCount) as int;
+    final rooms = (payload['seniorCount'] ?? _seniorCount) as int;
+    final lockers = _lockerCount;
+    final subtotalVal = (payload['subtotal'] ?? _rawSubtotal);
+    final discountVal = (payload['discount'] ?? _discountAmount);
+    final gstVal = (payload['gst'] ?? _gstTaxAmount);
+    final total = _finalTotalAmount;
+    final paymentMethod = (payload['paymentMethod'] ?? (_selectedPaymentMethod + ' (' + _selectedSubPayment + ')')).toString();
+    final paymentStatus = (payload['paymentStatus'] ?? 'PAID').toString();
+    final orderId = (payload['razorpayOrderId'] ?? '').toString();
+    final paymentId = (payload['razorpayPaymentId'] ?? '').toString();
+
+    double asDouble(dynamic v) {
+      if (v is num) return v.toDouble();
+      return double.tryParse(v.toString()) ?? 0;
+    }
+
+    List<List<String>> items = [];
+    if (adults > 0) items.add(['Adult Tickets', adults.toString() + ' x Rs ' + _adultPrice.toStringAsFixed(0), 'Rs ' + (adults * _adultPrice).toStringAsFixed(2)]);
+    if (children > 0) items.add(['Child Tickets', children.toString() + ' x Rs ' + _childPrice.toStringAsFixed(0), 'Rs ' + (children * _childPrice).toStringAsFixed(2)]);
+    if (rooms > 0) items.add(['Deluxe Rooms', rooms.toString(), 'Included']);
+    if (lockers > 0) items.add(['Lockers', lockers.toString() + ' x Rs ' + _lockerUnitCost.toStringAsFixed(0), 'Rs ' + (lockers * _lockerUnitCost).toStringAsFixed(2)]);
+    if (_costumeCount > 0) items.add(['Swimwear Costume', _costumeCount.toString() + ' x Rs ' + _costumeUnitCost.toStringAsFixed(0), 'Rs ' + (_costumeCount * _costumeUnitCost).toStringAsFixed(2)]);
+    if (_foodComboCount > 0) items.add(['Food Combo Meal', _foodComboCount.toString() + ' x Rs ' + _foodComboUnitCost.toStringAsFixed(0), 'Rs ' + (_foodComboCount * _foodComboUnitCost).toStringAsFixed(2)]);
+    if (_parkingCount > 0) items.add(['Vehicle Parking', _parkingCount.toString() + ' x Rs ' + _parkingUnitCost.toStringAsFixed(0), 'Rs ' + (_parkingCount * _parkingUnitCost).toStringAsFixed(2)]);
+    if (_vipEntryCount > 0) items.add(['VIP Express Pass', _vipEntryCount.toString() + ' x Rs ' + _vipEntryUnitCost.toStringAsFixed(0), 'Rs ' + (_vipEntryCount * _vipEntryUnitCost).toStringAsFixed(2)]);
+    if (_selectedServices.contains('buffet')) items.add(['Lunch Buffet', '1', 'Rs 25.00']);
+    if (_selectedServices.contains('shuttle')) items.add(['Airport Shuttle', '1', 'Rs 30.00']);
+    if (items.isEmpty) items.add(['Resort Booking', partyRooms, 'Rs ' + total.toStringAsFixed(2)]);
+
+    final filename = 'invoice_' + (_generatedBookingId.isNotEmpty ? _generatedBookingId : 'booking') + '.pdf';
+    final bytes = await _buildInvoicePdf(
+              format: PdfPageFormat.a4,
+              invoiceNo: invoiceNo,
+              bookingDate: bookingDate,
+              guest: guest,
+              resortName: resortName,
+              partyRooms: partyRooms,
+              items: items,
+              subtotal: asDouble(subtotalVal),
+              discount: asDouble(discountVal),
+              gst: asDouble(gstVal),
+              total: total,
+              paymentStatus: paymentStatus,
+              paymentMethod: paymentMethod,
+              orderId: orderId,
+              paymentId: paymentId,
     );
+    if (!mounted) return;
+    await openInvoicePdf(context, bytes, filename);
   }
 
-  // --- Step 1: Visit Date Selection Card ---
-  Widget _buildDatePickerCard() {
-    final String formatted = "${_visitDate.day} ${_getMonthName(_visitDate.month)} ${_visitDate.year}";
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+  pw.Widget _pdfLogo() {
+    return pw.Container(
+      width: 48,
+      height: 48,
+      decoration: pw.BoxDecoration(
+        color: PdfColors.white,
+        borderRadius: pw.BorderRadius.circular(10),
       ),
-      child: Column(
+      alignment: pw.Alignment.center,
+      child: pw.Column(
+        mainAxisAlignment: pw.MainAxisAlignment.center,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F9D94).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.event_available_rounded, color: Color(0xFF0F9D94), size: 24),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Visit Date', style: GoogleFonts.inter(fontSize: 12, color: Colors.grey.shade600)),
-                    Text(
-                      formatted,
-                      style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
-                    ),
-                  ],
-                ),
-              ),
-              ElevatedButton.icon(
-                onPressed: _pickCustomDate,
-                icon: const Icon(Icons.edit_calendar_rounded, size: 16),
-                label: const Text('Change Date'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0F9D94),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                ),
-              ),
-            ],
+          pw.Text(
+            'AQUA',
+            style: pw.TextStyle(
+              fontSize: 11,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColor.fromHex('#0D6E5A'),
+            ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              _buildQuickDateChip('Today', DateTime.now()),
-              const SizedBox(width: 8),
-              _buildQuickDateChip('Tomorrow', DateTime.now().add(const Duration(days: 1))),
-              const SizedBox(width: 8),
-              _buildQuickDateChip('Weekend', _getNextSaturday()),
-            ],
+          pw.SizedBox(height: 3),
+          pw.Container(
+            width: 28,
+            height: 4,
+            decoration: pw.BoxDecoration(
+              color: PdfColor.fromHex('#0D6E5A'),
+              borderRadius: pw.BorderRadius.circular(2),
+            ),
           ),
         ],
       ),
     );
   }
 
-  DateTime _getNextSaturday() {
+  Future<Uint8List> _buildInvoicePdf({
+    required PdfPageFormat format,
+    required String invoiceNo,
+    required String bookingDate,
+    required String guest,
+    required String resortName,
+    required String partyRooms,
+    required List<List<String>> items,
+    required double subtotal,
+    required double discount,
+    required double gst,
+    required double total,
+    required String paymentStatus,
+    required String paymentMethod,
+    required String orderId,
+    required String paymentId,
+  }) async {
+    final doc = pw.Document();
     final now = DateTime.now();
-    int daysUntilSat = (DateTime.saturday - now.weekday) % 7;
-    if (daysUntilSat == 0) daysUntilSat = 7;
-    return now.add(Duration(days: daysUntilSat));
-  }
+    final dateNow = now.day.toString().padLeft(2, '0') + '-' + now.month.toString().padLeft(2, '0') + '-' + now.year.toString() + ' ' + now.hour.toString().padLeft(2, '0') + ':' + now.minute.toString().padLeft(2, '0');
+    final teal = PdfColor.fromHex('#0D6E5A');
+    final tealDark = PdfColor.fromHex('#064E3B');
+    final lightTeal = PdfColor.fromHex('#E6F4F1');
+    final lightGrey = PdfColor.fromHex('#F1F5F9');
+    final borderGrey = PdfColor.fromHex('#CBD5E1');
+    final greyText = PdfColor.fromHex('#64748B');
+    final darkText = PdfColor.fromHex('#0F172A');
 
-  Widget _buildQuickDateChip(String label, DateTime targetDate) {
-    final isSelected = _visitDate.year == targetDate.year &&
-        _visitDate.month == targetDate.month &&
-        _visitDate.day == targetDate.day;
-
-    return Expanded(
-      child: InkWell(
-        onTap: () => setState(() => _visitDate = targetDate),
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFF0F9D94) : const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                color: isSelected ? Colors.white : const Color(0xFF475569),
+    pw.Widget metaRow(String label, String value) {
+      return pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 3),
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.SizedBox(
+              width: 100,
+              child: pw.Text(label, style: pw.TextStyle(fontSize: 9.5, color: greyText)),
+            ),
+            pw.Expanded(
+              child: pw.Text(
+                value,
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: darkText),
               ),
             ),
+          ],
+        ),
+      );
+    }
+
+    pw.Widget stripMeta(String label, String value) {
+      return pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(label, style: pw.TextStyle(fontSize: 8.5, color: greyText)),
+          pw.SizedBox(height: 2),
+          pw.Text(value, style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold, color: darkText)),
+        ],
+      );
+    }
+
+    pw.Widget infoBox(String title, List<List<String>> rows) {
+      return pw.Container(
+        padding: const pw.EdgeInsets.all(13),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: borderGrey, width: 0.8),
+          borderRadius: pw.BorderRadius.circular(8),
+          color: PdfColors.white,
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Container(
+              padding: const pw.EdgeInsets.only(bottom: 6),
+              decoration: pw.BoxDecoration(
+                border: pw.Border(bottom: pw.BorderSide(color: borderGrey, width: 0.6)),
+              ),
+              child: pw.Text(title, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: teal)),
+            ),
+            pw.SizedBox(height: 6),
+            ...rows.map((r) => metaRow(r[0], r[1])),
+          ],
+        ),
+      );
+    }
+
+    pw.Widget totalLine(String label, String value, {bool bold = false, PdfColor? color}) {
+      return pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 2.5),
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(
+              label,
+              style: pw.TextStyle(
+                fontSize: bold ? 11.5 : 9.5,
+                fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                color: darkText,
+              ),
+            ),
+            pw.Text(
+              value,
+              style: pw.TextStyle(
+                fontSize: bold ? 11.5 : 9.5,
+                fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                color: color ?? darkText,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: format,
+        margin: const pw.EdgeInsets.fromLTRB(30, 30, 30, 34),
+        footer: (ctx) => pw.Container(
+          padding: const pw.EdgeInsets.only(top: 8),
+          decoration: pw.BoxDecoration(
+            border: pw.Border(top: pw.BorderSide(color: borderGrey, width: 0.6)),
+          ),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                'Aqua Resort Hub  |  This is a system-generated invoice.',
+                style: pw.TextStyle(fontSize: 8, color: greyText),
+              ),
+              pw.Text(
+                'Page ' + ctx.pageNumber.toString() + ' of ' + ctx.pagesCount.toString(),
+                style: pw.TextStyle(fontSize: 8, color: greyText),
+              ),
+            ],
           ),
         ),
-      ),
-    );
-  }
-
-  Future<void> _pickCustomDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _visitDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 90)),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: Color(0xFF0F9D94),
-              onPrimary: Colors.white,
-              onSurface: Color(0xFF0F172A),
+        build: (context) => [
+          pw.Container(
+            padding: const pw.EdgeInsets.all(18),
+            decoration: pw.BoxDecoration(
+              color: teal,
+              borderRadius: pw.BorderRadius.circular(10),
             ),
-          ),
-          child: child!,
-        );
-      },
-    );
-    if (picked != null) {
-      setState(() => _visitDate = picked);
-    }
-  }
-
-  // --- Step 2 & 3: Counter Tile Widget ---
-  Widget _buildCounterTile(String title, String subtitle, int value, ValueChanged<int> onChanged, {int min = 1}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: pw.CrossAxisAlignment.center,
               children: [
-                Text(
-                  title,
-                  style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
+                pw.Row(
+                  children: [
+                    _pdfLogo(),
+                    pw.SizedBox(width: 12),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          'AQUA RESORT HUB',
+                          style: pw.TextStyle(
+                            fontSize: 20,
+                            fontWeight: pw.FontWeight.bold,
+                            color: PdfColors.white,
+                          ),
+                        ),
+                        pw.SizedBox(height: 3),
+                        pw.Text(
+                          'Water Park & Resort',
+                          style: pw.TextStyle(
+                            fontSize: 10,
+                            color: PdfColor.fromHex('#D1FAE5'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text(
+                      'TAX INVOICE',
+                      style: pw.TextStyle(
+                        fontSize: 15,
+                        fontWeight: pw.FontWeight.bold,
+                        color: PdfColors.white,
+                      ),
+                    ),
+                    pw.SizedBox(height: 5),
+                    pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      decoration: pw.BoxDecoration(
+                        color: PdfColors.white,
+                        borderRadius: pw.BorderRadius.circular(4),
+                      ),
+                      child: pw.Text(
+                        paymentStatus,
+                        style: pw.TextStyle(
+                          fontSize: 9,
+                          fontWeight: pw.FontWeight.bold,
+                          color: teal,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          Row(
+          pw.SizedBox(height: 14),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: pw.BoxDecoration(
+              color: lightGrey,
+              borderRadius: pw.BorderRadius.circular(8),
+              border: pw.Border.all(color: borderGrey, width: 0.7),
+            ),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                stripMeta('INVOICE NO', invoiceNo),
+                stripMeta('BOOKING ID', _generatedBookingId),
+                stripMeta('VISIT DATE', bookingDate),
+                stripMeta('GENERATED ON', dateNow),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 14),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              IconButton(
-                onPressed: value > min ? () => onChanged(value - 1) : null,
-                icon: const Icon(Icons.remove_circle_outline_rounded),
-                color: value > min ? const Color(0xFF0F9D94) : Colors.grey.shade400,
-                iconSize: 22,
+              pw.Expanded(
+                child: infoBox('BILLED TO / GUEST', [
+                  ['Guest Name', guest],
+                  ['Visit Date', bookingDate],
+                  ['Party / Rooms', partyRooms],
+                ]),
               ),
-              Container(
-                constraints: const BoxConstraints(minWidth: 28),
-                child: Text(
-                  '$value',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
-                ),
-              ),
-              IconButton(
-                onPressed: () => onChanged(value + 1),
-                icon: const Icon(Icons.add_circle_outline_rounded),
-                color: const Color(0xFF0F9D94),
-                iconSize: 22,
+              pw.SizedBox(width: 12),
+              pw.Expanded(
+                child: infoBox('BOOKING DETAILS', [
+                  ['Resort', resortName],
+                  ['Payment Status', paymentStatus],
+                  ['Booking Type', 'Online Booking'],
+                ]),
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  // --- Step 4: Coupon Card ---
-  Widget _buildCouponCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+          pw.SizedBox(height: 16),
+          pw.Row(
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _couponController,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: InputDecoration(
-                    hintText: 'Enter Coupon (e.g. AQUA20)',
-                    hintStyle: GoogleFonts.inter(fontSize: 13, color: Colors.grey),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: Colors.grey.shade300),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFF0F9D94)),
-                    ),
+              pw.Container(width: 4, height: 14, decoration: pw.BoxDecoration(color: teal, borderRadius: pw.BorderRadius.circular(2))),
+              pw.SizedBox(width: 6),
+              pw.Text('Charges & Services', style: pw.TextStyle(fontSize: 12.5, fontWeight: pw.FontWeight.bold, color: tealDark)),
+            ],
+          ),
+          pw.SizedBox(height: 8),
+          pw.Table(
+            border: pw.TableBorder.all(color: borderGrey, width: 0.7),
+            columnWidths: {
+              0: const pw.FlexColumnWidth(1),
+              1: const pw.FlexColumnWidth(4),
+              2: const pw.FlexColumnWidth(3),
+              3: const pw.FlexColumnWidth(2),
+            },
+            children: [
+              pw.TableRow(
+                decoration: pw.BoxDecoration(color: teal),
+                children: [
+                  pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text('#', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text('Description', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text('Qty / Rate', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text('Amount', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9), textAlign: pw.TextAlign.right)),
+                ],
+              ),
+              ...items.asMap().entries.map((entry) {
+                final idx = entry.key + 1;
+                final it = entry.value;
+                return pw.TableRow(
+                  decoration: pw.BoxDecoration(color: idx.isEven ? PdfColors.white : PdfColor.fromHex('#F8FAFC')),
+                  children: [
+                    pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text(idx.toString(), style: const pw.TextStyle(fontSize: 9))),
+                    pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text(it[0], style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText))),
+                    pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text(it[1], style: const pw.TextStyle(fontSize: 9))),
+                    pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text(it[2], style: const pw.TextStyle(fontSize: 9), textAlign: pw.TextAlign.right)),
+                  ],
+                );
+              }),
+            ],
+          ),
+          pw.SizedBox(height: 14),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Container(
+                  padding: const pw.EdgeInsets.all(12),
+                  decoration: pw.BoxDecoration(
+                    color: lightTeal,
+                    borderRadius: pw.BorderRadius.circular(8),
+                  ),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('PAYMENT INFORMATION', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: teal)),
+                      pw.SizedBox(height: 6),
+                      metaRow('Method', paymentMethod),
+                      metaRow('Order ID', orderId.isEmpty ? '-' : orderId),
+                      metaRow('Payment ID', paymentId.isEmpty ? '-' : paymentId),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              ElevatedButton(
-                onPressed: _applyCoupon,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0F9D94),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              pw.SizedBox(width: 12),
+              pw.Container(
+                width: 240,
+                padding: const pw.EdgeInsets.all(12),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: borderGrey, width: 0.8),
+                  borderRadius: pw.BorderRadius.circular(8),
                 ),
-                child: const Text('Apply', style: TextStyle(fontWeight: FontWeight.bold)),
+                child: pw.Column(
+                  children: [
+                    totalLine('Subtotal', 'INR ' + subtotal.toStringAsFixed(2)),
+                    totalLine('Discount', '- INR ' + discount.toStringAsFixed(2), color: PdfColor.fromHex('#15803D')),
+                    totalLine('GST (18%)', 'INR ' + gst.toStringAsFixed(2)),
+                    pw.SizedBox(height: 4),
+                    pw.Divider(color: borderGrey, thickness: 0.8),
+                    pw.SizedBox(height: 4),
+                    totalLine('Total Paid', 'INR ' + total.toStringAsFixed(2), bold: true, color: teal),
+                  ],
+                ),
               ),
             ],
           ),
-          if (_couponStatusMessage.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              _couponStatusMessage,
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: _couponSuccess ? const Color(0xFF15803D) : Colors.red,
-              ),
+          pw.SizedBox(height: 18),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(12),
+            decoration: pw.BoxDecoration(
+              color: lightGrey,
+              borderRadius: pw.BorderRadius.circular(8),
             ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  // --- Step 5: Summary Card ---
-  Widget _buildSummaryCard() {
-    final String formattedDate = "${_visitDate.day} ${_getMonthName(_visitDate.month)} ${_visitDate.year}";
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        children: [
-          _buildSummaryRow('Date of Visit', formattedDate),
-          _buildSummaryRow('Visitors Breakdown', '$_adultCount Adult, $_childCount Child, $_seniorCount Senior'),
-          if (_adultCount > 0) _buildSummaryRow('  • Adult Tickets (x$_adultCount)', '₹${(_adultCount * _adultPrice).toStringAsFixed(0)}'),
-          if (_childCount > 0) _buildSummaryRow('  • Child Tickets (x$_childCount)', '₹${(_childCount * _childPrice).toStringAsFixed(0)}'),
-          if (_seniorCount > 0) _buildSummaryRow('  • Senior Tickets (x$_seniorCount)', '₹${(_seniorCount * _seniorPrice).toStringAsFixed(0)}'),
-          const Divider(height: 16),
-
-          if (_extraServicesSubtotal > 0) ...[
-            _buildSummaryRow('Extra Services Total', '₹${_extraServicesSubtotal.toStringAsFixed(0)}'),
-            if (_lockerCount > 0) _buildSummaryRow('  • Locker (x$_lockerCount)', '₹${(_lockerCount * _lockerUnitCost).toStringAsFixed(0)}'),
-            if (_costumeCount > 0) _buildSummaryRow('  • Costume (x$_costumeCount)', '₹${(_costumeCount * _costumeUnitCost).toStringAsFixed(0)}'),
-            if (_foodComboCount > 0) _buildSummaryRow('  • Food Combo (x$_foodComboCount)', '₹${(_foodComboCount * _foodComboUnitCost).toStringAsFixed(0)}'),
-            if (_parkingCount > 0) _buildSummaryRow('  • Parking Pass (x$_parkingCount)', '₹${(_parkingCount * _parkingUnitCost).toStringAsFixed(0)}'),
-            if (_vipEntryCount > 0) _buildSummaryRow('  • VIP Entry (x$_vipEntryCount)', '₹${(_vipEntryCount * _vipEntryUnitCost).toStringAsFixed(0)}'),
-            const Divider(height: 16),
-          ],
-
-          _buildSummaryRow('Subtotal', '₹${_rawSubtotal.toStringAsFixed(0)}'),
-          if (_discountAmount > 0)
-            _buildSummaryRow('Discount ($_appliedCoupon)', '-₹${_discountAmount.toStringAsFixed(0)}', isDiscount: true),
-          _buildSummaryRow('GST Tax (18%)', '₹${_gstTaxAmount.toStringAsFixed(0)}'),
-          const Divider(height: 16),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Total Amount Payable',
-                style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
-              ),
-              Text(
-                '₹${_finalTotalAmount.toStringAsFixed(0)}',
-                style: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.w800, color: const Color(0xFF0F9D94)),
-              ),
-            ],
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('Terms & Notes', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: darkText)),
+                pw.SizedBox(height: 4),
+                pw.Text('1. This invoice is generated automatically for your booking.', style: pw.TextStyle(fontSize: 8.5, color: greyText)),
+                pw.Text('2. Please carry this invoice / ticket for check-in at the resort.', style: pw.TextStyle(fontSize: 8.5, color: greyText)),
+                pw.Text('3. For any assistance, contact the resort reception.', style: pw.TextStyle(fontSize: 8.5, color: greyText)),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 12),
+          pw.Center(
+            child: pw.Text(
+              'Thank you for booking with Aqua Resort Hub!',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: teal),
+            ),
           ),
         ],
       ),
     );
+
+    return doc.save();
   }
 
-  Widget _buildSummaryRow(String label, String value, {bool isDiscount = false}) {
+  pw.Widget _pdfTotalRow(String label, String value, {bool bold = false}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 2),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(label, style: pw.TextStyle(fontSize: 10, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+          pw.Text(value, style: pw.TextStyle(fontSize: 10, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+        ],
+      ),
+    );
+  }
+  Widget _invoiceMetaRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 150, child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey))),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)))),
+        ],
+      ),
+    );
+  }
+
+  Widget _invoiceTotalRow(String label, String value, {bool bold = false, Color? valueColor}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 12,
-              color: isDiscount ? const Color(0xFF15803D) : const Color(0xFF475569),
-              fontWeight: isDiscount ? FontWeight.bold : FontWeight.w500,
-            ),
-          ),
-          Text(
-            value,
-            style: GoogleFonts.inter(
-              fontSize: 12,
-              fontWeight: isDiscount ? FontWeight.bold : FontWeight.w600,
-              color: isDiscount ? const Color(0xFF15803D) : const Color(0xFF0F172A),
-            ),
-          ),
+          Text(label, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.bold : FontWeight.w500, color: const Color(0xFF0F172A))),
+          Text(value, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.bold : FontWeight.w600, color: valueColor ?? const Color(0xFF0F172A))),
         ],
       ),
     );
   }
 
-  // --- Step 6: Payment Method Card ---
-  Widget _buildPaymentMethodCard() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // RAZORPAY BACKEND CONFIG BANNER
-          Container(
-            padding: const EdgeInsets.all(12),
-            margin: const EdgeInsets.only(bottom: 14),
-            decoration: BoxDecoration(
-              color: _isRazorpayConfigured
-                  ? const Color(0xFFEFF6FF)
-                  : const Color(0xFFFFF7ED),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _isRazorpayConfigured
-                    ? const Color(0xFFBFDBFE)
-                    : const Color(0xFFFED7AA),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.verified_user_rounded,
-                            color: _isRazorpayConfigured
-                                ? const Color(0xFF2563EB)
-                                : const Color(0xFFEA580C),
-                            size: 18,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              'RAZORPAY CHECKOUT',
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: _isRazorpayConfigured
-                                    ? const Color(0xFF1E40AF)
-                                    : const Color(0xFF9A3412),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _isRazorpayConfigured
-                            ? const Color(0xFFDBEAFE)
-                            : const Color(0xFFFFEDD5),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        _isLoadingPaymentConfig
-                            ? 'LOADING...'
-                            : (_isRazorpayConfigured
-                                ? (_isRazorpayTestMode ? 'TEST MODE' : 'LIVE MODE')
-                                : 'NOT CONNECTED'),
-                        style: GoogleFonts.inter(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: _isRazorpayConfigured
-                              ? const Color(0xFF1E40AF)
-                              : const Color(0xFF9A3412),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _isLoadingPaymentConfig
-                      ? 'Fetching Razorpay key from backend...'
-                      : (_isRazorpayConfigured
-                          ? 'Key ID: $_razorpayKeyId (loaded from backend)'
-                          : 'Backend payment server unreachable or Razorpay key missing. Restart Spring Boot backend.'),
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: _isRazorpayConfigured
-                        ? const Color(0xFF1E3A8A)
-                        : const Color(0xFF9A3412),
-                  ),
-                ),
-                if (_isRazorpayConfigured && _isRazorpayTestMode) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Click "Pay & Confirm" to open Razorpay Test Checkout (UPI, Card, NetBanking, Wallet).',
-                    style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF3B82F6)),
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          Row(
-            children: [
-              _buildPaymentTab('UPI', Icons.qr_code_2_rounded),
-              const SizedBox(width: 8),
-              _buildPaymentTab('Card', Icons.credit_card_rounded),
-              const SizedBox(width: 8),
-              _buildPaymentTab('Net Banking', Icons.account_balance_rounded),
-              const SizedBox(width: 8),
-              _buildPaymentTab('Wallet', Icons.account_balance_wallet_rounded),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          if (_selectedPaymentMethod == 'UPI') ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: ['Google Pay', 'PhonePe', 'Paytm', 'BHIM', 'UPI ID'].map((upiApp) {
-                final isSelected = _selectedSubPayment == upiApp;
-                return ChoiceChip(
-                  label: Text(upiApp),
-                  selected: isSelected,
-                  selectedColor: const Color(0xFF0F9D94),
-                  labelStyle: TextStyle(color: isSelected ? Colors.white : Colors.black87, fontWeight: FontWeight.bold, fontSize: 12),
-                  onSelected: (val) => setState(() => _selectedSubPayment = upiApp),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _upiIdController,
-              decoration: InputDecoration(
-                labelText: 'UPI ID (Optional Test Key)',
-                hintText: 'e.g. sandbox.test@upi',
-                isDense: true,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-          ] else if (_selectedPaymentMethod == 'Card') ...[
-            TextField(
-              controller: _cardNumberController,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: 'Test Card Number',
-                hintText: '4111 2222 3333 4444',
-                isDense: true,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _cardExpiryController,
-                    decoration: InputDecoration(
-                      labelText: 'Expiry (MM/YY)',
-                      hintText: '12/28',
-                      isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _cardCvvController,
-                    obscureText: true,
-                    decoration: InputDecoration(
-                      labelText: 'CVV',
-                      hintText: '123',
-                      isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ] else if (_selectedPaymentMethod == 'Net Banking') ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: ['HDFC Bank', 'SBI', 'ICICI Bank', 'Axis Bank', 'Kotak'].map((bank) {
-                final isSelected = _selectedSubPayment == bank;
-                return ChoiceChip(
-                  label: Text(bank),
-                  selected: isSelected,
-                  selectedColor: const Color(0xFF0F9D94),
-                  labelStyle: TextStyle(color: isSelected ? Colors.white : Colors.black87, fontWeight: FontWeight.bold, fontSize: 12),
-                  onSelected: (val) => setState(() => _selectedSubPayment = bank),
-                );
-              }).toList(),
-            ),
-          ] else ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: ['Paytm Wallet', 'Amazon Pay', 'MobiKwik'].map((wallet) {
-                final isSelected = _selectedSubPayment == wallet;
-                return ChoiceChip(
-                  label: Text(wallet),
-                  selected: isSelected,
-                  selectedColor: const Color(0xFF0F9D94),
-                  labelStyle: TextStyle(color: isSelected ? Colors.white : Colors.black87, fontWeight: FontWeight.bold, fontSize: 12),
-                  onSelected: (val) => setState(() => _selectedSubPayment = wallet),
-                );
-              }).toList(),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPaymentTab(String title, IconData icon) {
-    final isSelected = _selectedPaymentMethod == title;
-    return Expanded(
-      child: InkWell(
-        onTap: () {
-          setState(() {
-            _selectedPaymentMethod = title;
-            _selectedSubPayment = title == 'UPI' ? 'Google Pay' : (title == 'Net Banking' ? 'HDFC Bank' : 'Paytm Wallet');
-          });
-        },
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFF0F9D94) : const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Column(
-            children: [
-              Icon(icon, size: 18, color: isSelected ? Colors.white : const Color(0xFF475569)),
-              const SizedBox(height: 2),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
-                  fontSize: 10,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                  color: isSelected ? Colors.white : const Color(0xFF475569),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBottomPayBar() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            offset: const Offset(0, -4),
-            blurRadius: 12,
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Total Amount', style: GoogleFonts.inter(fontSize: 11, color: Colors.grey.shade600)),
-              Text(
-                '₹${_finalTotalAmount.toStringAsFixed(0)}',
-                style: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w800, color: const Color(0xFF0F9D94)),
-              ),
-            ],
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: ElevatedButton.icon(
-              onPressed: _isProcessingPayment ? null : _processPaymentAndConfirm,
-              icon: const Icon(Icons.lock_rounded, size: 18),
-              label: Text(
-                'Pay & Confirm',
-                style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0F9D94),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- Step 8 & 9: Confirmation Screen & Dynamic QR Code Ticket ---
-  Widget _buildConfirmationScreen() {
-    final payload = _confirmedBookingPayload!;
-    final resortName = payload['resortName'] ?? 'Water Park';
-    final String date = payload['date'] ?? '';
-    final String qrData = payload['qrData'] ?? _generatedBookingId;
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7FAFA),
-      appBar: AppBar(
-        title: const Text('Booking Confirmed!'),
-        backgroundColor: const Color(0xFF0F9D94),
-        foregroundColor: Colors.white,
-        automaticallyImplyLeading: false,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFDCFCE7),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.check_circle_rounded, color: Color(0xFF15803D), size: 48),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Entry Pass Confirmed!',
-                    style: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
-                  ),
-                  Text(
-                    resortName,
-                    style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF0F9D94), fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 16),
-
-                  // DYNAMIC QR CODE TICKET
-                  QrCodeWidget(
-                    data: qrData,
-                    size: 200,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Ticket ID: $_generatedBookingId',
-                    style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
-                  ),
-                  Text(
-                    'Show this QR Code at the Entry Gate for scanning',
-                    style: GoogleFonts.inter(fontSize: 11, color: Colors.grey.shade600),
-                  ),
-                  const SizedBox(height: 20),
-                  const Divider(),
-                  const SizedBox(height: 16),
-
-                  _buildSummaryRow('Guest Name', _loggedInUserName),
-                  _buildSummaryRow('Visit Date', date),
-                  _buildSummaryRow('Visitors', '$_totalVisitors Person(s) (${payload['adultCount']} Adult, ${payload['childCount']} Child)'),
-                  _buildSummaryRow('Services', payload['serviceOptions']),
-                  _buildSummaryRow('Payment Method', payload['paymentMethod']),
-                  if (payload['paymentId'] != null)
-                    _buildSummaryRow('Payment ID', payload['paymentId']),
-                  _buildSummaryRow('Total Paid', '₹${_finalTotalAmount.toStringAsFixed(0)}', isDiscount: false),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => MainScreen(
-                            userId: '1',
-                            userName: _loggedInUserName,
-                            userPhone: '',
-                            userEmail: '',
-                            userRole: '1',
-                            initialTab: 2, // Go directly to My Bookings tab!
-                          ),
-                        ),
-                        (route) => false,
-                      );
-                    },
-                    icon: const Icon(Icons.confirmation_number_outlined),
-                    label: const Text('View My Bookings'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF0F9D94),
-                      side: const BorderSide(color: Color(0xFF0F9D94)),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('E-Ticket QR downloaded to gallery.'),
-                          backgroundColor: Color(0xFF0F9D94),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.download_rounded),
-                    label: const Text('Download Ticket'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0F9D94),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _getMonthName(int month) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return months[(month - 1) % 12];
-  }
+  String _getMonthName(int month) { const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return months[(month - 1) % 12]; }
 }

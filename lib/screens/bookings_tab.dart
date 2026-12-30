@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import '../api_configue.dart';
+import '../utils/invoice_export.dart';
 import '../widgets/qr_code_widget.dart';
 import '../widgets/resort_image_widget.dart';
 
@@ -421,73 +425,74 @@ class _BookingsTabState extends State<BookingsTab> {
                     ),
                     const SizedBox(width: 8),
 
-                    Row(
-                      children: [
-                        // QR Pass Icon button
-                        InkWell(
-                          onTap: () => _showQrTicketModal(context, booking),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.all(7),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F9D94).withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(Icons.qr_code_2_rounded, color: Color(0xFF0F9D94), size: 18),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        // Receipt icon
-                        InkWell(
-                          onTap: () => _showInvoiceDialog(context, booking),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.all(7),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(Icons.receipt_long_rounded, color: Color(0xFF475569), size: 16),
-                          ),
-                        ),
-                        if (!isCancelled) ...[
-                          const SizedBox(width: 6),
-                          // Cancel icon
+                    Flexible(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.end,
+                        children: [
+                          // QR Pass Icon button
                           InkWell(
-                            onTap: () => _confirmCancelBooking(context, booking),
+                            onTap: () => _showQrTicketModal(context, booking),
                             borderRadius: BorderRadius.circular(8),
                             child: Container(
                               padding: const EdgeInsets.all(7),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFFEE2E2),
+                                color: const Color(0xFF0F9D94).withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: const Icon(Icons.cancel_outlined, color: Color(0xFFDC2626), size: 16),
+                              child: const Icon(Icons.qr_code_2_rounded, color: Color(0xFF0F9D94), size: 18),
+                            ),
+                          ),
+                          // Receipt icon
+                          InkWell(
+                            onTap: () => _showInvoiceDialog(context, booking),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(Icons.receipt_long_rounded, color: Color(0xFF475569), size: 16),
+                            ),
+                          ),
+                          if (!isCancelled)
+                            // Cancel icon
+                            InkWell(
+                              onTap: () => _confirmCancelBooking(context, booking),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEE2E2),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(Icons.cancel_outlined, color: Color(0xFFDC2626), size: 16),
+                              ),
+                            ),
+                          // View Details
+                          InkWell(
+                            onTap: () => _showBookingDetailsModal(context, booking),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F9D94).withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'Details',
+                                style: GoogleFonts.inter(
+                                  color: const Color(0xFF0F9D94),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
                             ),
                           ),
                         ],
-                        const SizedBox(width: 6),
-                        // View Details
-                        InkWell(
-                          onTap: () => _showBookingDetailsModal(context, booking),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F9D94).withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'Details',
-                              style: GoogleFonts.inter(
-                                color: const Color(0xFF0F9D94),
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
@@ -673,17 +678,25 @@ class _BookingsTabState extends State<BookingsTab> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: () {
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
                         Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Invoice downloaded to downloads directory.'),
-                            backgroundColor: Color(0xFF0F9D94),
-                          ),
-                        );
+                        try {
+                          final bytes = await _buildBookingInvoicePdf(
+                            booking: booking is Map ? booking : <String, dynamic>{},
+                            bookingId: bookingId,
+                            guestName: guestName,
+                            resortName: resortName,
+                            date: date,
+                            amount: numAmount,
+                          );
+                          await downloadInvoicePdf(bytes, 'invoice_' + bookingId + '.pdf');
+                        } catch (e) {
+                          messenger.showSnackBar(SnackBar(content: Text('Invoice download failed: ' + e.toString()), backgroundColor: Colors.red));
+                        }
                       },
                       icon: const Icon(Icons.download_rounded, size: 18, color: Colors.white),
-                      label: Text('Download', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white)),
+                      label: Text('Download PDF', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF0F9D94),
                         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -698,6 +711,344 @@ class _BookingsTabState extends State<BookingsTab> {
         ),
       ),
     );
+  }
+
+  pw.Widget _pdfLogoTab() {
+    return pw.Container(
+      width: 48,
+      height: 48,
+      decoration: pw.BoxDecoration(
+        color: PdfColors.white,
+        borderRadius: pw.BorderRadius.circular(10),
+      ),
+      alignment: pw.Alignment.center,
+      child: pw.Column(
+        mainAxisAlignment: pw.MainAxisAlignment.center,
+        children: [
+          pw.Text(
+            'AQUA',
+            style: pw.TextStyle(
+              fontSize: 11,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColor.fromHex('#0D6E5A'),
+            ),
+          ),
+          pw.SizedBox(height: 3),
+          pw.Container(
+            width: 28,
+            height: 4,
+            decoration: pw.BoxDecoration(
+              color: PdfColor.fromHex('#0D6E5A'),
+              borderRadius: pw.BorderRadius.circular(2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<Uint8List> _buildBookingInvoicePdf({
+    required Map booking,
+    required String bookingId,
+    required String guestName,
+    required String resortName,
+    required String date,
+    required double amount,
+  }) async {
+    final doc = pw.Document();
+    final now = DateTime.now();
+    final dateNow = now.day.toString().padLeft(2, '0') + '-' + now.month.toString().padLeft(2, '0') + '-' + now.year.toString() + ' ' + now.hour.toString().padLeft(2, '0') + ':' + now.minute.toString().padLeft(2, '0');
+    final teal = PdfColor.fromHex('#0D6E5A');
+    final tealDark = PdfColor.fromHex('#064E3B');
+    final lightTeal = PdfColor.fromHex('#E6F4F1');
+    final lightGrey = PdfColor.fromHex('#F1F5F9');
+    final borderGrey = PdfColor.fromHex('#CBD5E1');
+    final greyText = PdfColor.fromHex('#64748B');
+    final darkText = PdfColor.fromHex('#0F172A');
+
+    final people = (booking['peopleCount'] ?? 1).toString();
+    final rooms = (booking['roomsCount'] ?? 0).toString();
+    final lockers = (booking['lockersCount'] ?? 0);
+    final category = (booking['category'] ?? 'Resort Booking').toString();
+    final status = (booking['status'] ?? 'Confirmed').toString();
+    final bookingType = (booking['bookingType'] ?? 'Online').toString();
+    final paymentStatus = (booking['paymentStatus'] ?? 'PAID').toString();
+    final paymentMethod = (booking['paymentMethod'] ?? 'Online / UPI').toString();
+    final orderId = (booking['razorpayOrderId'] ?? '').toString();
+    final paymentId = (booking['razorpayPaymentId'] ?? '').toString();
+    final serviceOptions = (booking['serviceOptions'] ?? '').toString();
+    final invoiceNo = 'INV-' + bookingId.replaceAll('#', '');
+
+    pw.Widget metaRow(String label, String value) {
+      return pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 3),
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.SizedBox(width: 100, child: pw.Text(label, style: pw.TextStyle(fontSize: 9.5, color: greyText))),
+            pw.Expanded(child: pw.Text(value, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: darkText))),
+          ],
+        ),
+      );
+    }
+
+    pw.Widget stripMeta(String label, String value) {
+      return pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(label, style: pw.TextStyle(fontSize: 8.5, color: greyText)),
+          pw.SizedBox(height: 2),
+          pw.Text(value, style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold, color: darkText)),
+        ],
+      );
+    }
+
+    pw.Widget infoBox(String title, List<List<String>> rows) {
+      return pw.Container(
+        padding: const pw.EdgeInsets.all(13),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: borderGrey, width: 0.8),
+          borderRadius: pw.BorderRadius.circular(8),
+          color: PdfColors.white,
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Container(
+              padding: const pw.EdgeInsets.only(bottom: 6),
+              decoration: pw.BoxDecoration(
+                border: pw.Border(bottom: pw.BorderSide(color: borderGrey, width: 0.6)),
+              ),
+              child: pw.Text(title, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: teal)),
+            ),
+            pw.SizedBox(height: 6),
+            ...rows.map((r) => metaRow(r[0], r[1])),
+          ],
+        ),
+      );
+    }
+
+    final items = <List<String>>[
+      [category + ' - ' + resortName, people + ' Guests / ' + rooms + ' Rooms', 'INR ' + amount.toStringAsFixed(2)],
+    ];
+    if (lockers is num && lockers > 0) {
+      items.add(['Locker Rentals', lockers.toString(), 'Included']);
+    }
+    if (serviceOptions.isNotEmpty) {
+      items.add(['Add-ons / Services', serviceOptions, 'Included']);
+    }
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(30, 30, 30, 34),
+        footer: (ctx) => pw.Container(
+          padding: const pw.EdgeInsets.only(top: 8),
+          decoration: pw.BoxDecoration(
+            border: pw.Border(top: pw.BorderSide(color: borderGrey, width: 0.6)),
+          ),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text('Aqua Resort Hub  |  This is a system-generated invoice.', style: pw.TextStyle(fontSize: 8, color: greyText)),
+              pw.Text('Page ' + ctx.pageNumber.toString() + ' of ' + ctx.pagesCount.toString(), style: pw.TextStyle(fontSize: 8, color: greyText)),
+            ],
+          ),
+        ),
+        build: (context) => [
+          pw.Container(
+            padding: const pw.EdgeInsets.all(18),
+            decoration: pw.BoxDecoration(color: teal, borderRadius: pw.BorderRadius.circular(10)),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: pw.CrossAxisAlignment.center,
+              children: [
+                pw.Row(
+                  children: [
+                    _pdfLogoTab(),
+                    pw.SizedBox(width: 12),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text('AQUA RESORT HUB', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
+                        pw.SizedBox(height: 3),
+                        pw.Text('Water Park & Resort', style: pw.TextStyle(fontSize: 10, color: PdfColor.fromHex('#D1FAE5'))),
+                      ],
+                    ),
+                  ],
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text('TAX INVOICE', style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
+                    pw.SizedBox(height: 5),
+                    pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      decoration: pw.BoxDecoration(color: PdfColors.white, borderRadius: pw.BorderRadius.circular(4)),
+                      child: pw.Text(paymentStatus, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: teal)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 14),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: pw.BoxDecoration(
+              color: lightGrey,
+              borderRadius: pw.BorderRadius.circular(8),
+              border: pw.Border.all(color: borderGrey, width: 0.7),
+            ),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                stripMeta('INVOICE NO', invoiceNo),
+                stripMeta('BOOKING ID', bookingId),
+                stripMeta('VISIT DATE', date),
+                stripMeta('GENERATED ON', dateNow),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 14),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: infoBox('BILLED TO / GUEST', [
+                  ['Guest Name', guestName],
+                  ['Visit Date', date],
+                  ['Guests / Rooms', people + ' Guests / ' + rooms + ' Rooms'],
+                ]),
+              ),
+              pw.SizedBox(width: 12),
+              pw.Expanded(
+                child: infoBox('BOOKING DETAILS', [
+                  ['Resort', resortName],
+                  ['Booking Status', status],
+                  ['Booking Type', bookingType],
+                ]),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 16),
+          pw.Row(
+            children: [
+              pw.Container(width: 4, height: 14, decoration: pw.BoxDecoration(color: teal, borderRadius: pw.BorderRadius.circular(2))),
+              pw.SizedBox(width: 6),
+              pw.Text('Charges & Services', style: pw.TextStyle(fontSize: 12.5, fontWeight: pw.FontWeight.bold, color: tealDark)),
+            ],
+          ),
+          pw.SizedBox(height: 8),
+          pw.Table(
+            border: pw.TableBorder.all(color: borderGrey, width: 0.7),
+            columnWidths: {
+              0: const pw.FlexColumnWidth(1),
+              1: const pw.FlexColumnWidth(4),
+              2: const pw.FlexColumnWidth(3),
+              3: const pw.FlexColumnWidth(2),
+            },
+            children: [
+              pw.TableRow(
+                decoration: pw.BoxDecoration(color: teal),
+                children: [
+                  pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text('#', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text('Description', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text('Qty / Details', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text('Amount', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9), textAlign: pw.TextAlign.right)),
+                ],
+              ),
+              ...items.asMap().entries.map((entry) {
+                final idx = entry.key + 1;
+                final it = entry.value;
+                return pw.TableRow(
+                  decoration: pw.BoxDecoration(color: idx.isEven ? PdfColors.white : PdfColor.fromHex('#F8FAFC')),
+                  children: [
+                    pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text(idx.toString(), style: const pw.TextStyle(fontSize: 9))),
+                    pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text(it[0], style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText))),
+                    pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text(it[1], style: const pw.TextStyle(fontSize: 9))),
+                    pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text(it[2], style: const pw.TextStyle(fontSize: 9), textAlign: pw.TextAlign.right)),
+                  ],
+                );
+              }),
+            ],
+          ),
+          pw.SizedBox(height: 14),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Container(
+                  padding: const pw.EdgeInsets.all(12),
+                  decoration: pw.BoxDecoration(color: lightTeal, borderRadius: pw.BorderRadius.circular(8)),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('PAYMENT INFORMATION', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: teal)),
+                      pw.SizedBox(height: 6),
+                      metaRow('Method', paymentMethod),
+                      metaRow('Order ID', orderId.isEmpty ? '-' : orderId),
+                      metaRow('Payment ID', paymentId.isEmpty ? '-' : paymentId),
+                    ],
+                  ),
+                ),
+              ),
+              pw.SizedBox(width: 12),
+              pw.Container(
+                width: 220,
+                padding: const pw.EdgeInsets.all(12),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: borderGrey, width: 0.8),
+                  borderRadius: pw.BorderRadius.circular(8),
+                ),
+                child: pw.Column(
+                  children: [
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text('Total Amount Paid', style: pw.TextStyle(fontSize: 10, color: darkText)),
+                        pw.Text('INR ' + amount.toStringAsFixed(2), style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: teal)),
+                      ],
+                    ),
+                    pw.SizedBox(height: 6),
+                    pw.Divider(color: borderGrey, thickness: 0.8),
+                    pw.SizedBox(height: 4),
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text('Payment Status', style: pw.TextStyle(fontSize: 9.5, color: greyText)),
+                        pw.Text(paymentStatus, style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: teal)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 18),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(12),
+            decoration: pw.BoxDecoration(color: lightGrey, borderRadius: pw.BorderRadius.circular(8)),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('Terms & Notes', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: darkText)),
+                pw.SizedBox(height: 4),
+                pw.Text('1. This invoice is generated automatically for your booking.', style: pw.TextStyle(fontSize: 8.5, color: greyText)),
+                pw.Text('2. Please carry this invoice / ticket for check-in at the resort.', style: pw.TextStyle(fontSize: 8.5, color: greyText)),
+                pw.Text('3. For any assistance, contact the resort reception.', style: pw.TextStyle(fontSize: 8.5, color: greyText)),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 12),
+          pw.Center(
+            child: pw.Text('Thank you for booking with Aqua Resort Hub!', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: teal)),
+          ),
+        ],
+      ),
+    );
+
+    return doc.save();
   }
 
   Widget _buildInvoiceLine(String label, String value) {

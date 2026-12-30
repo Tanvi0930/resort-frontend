@@ -11,6 +11,7 @@ import 'admin_bookings_view.dart';
 import '../owner/owner_resort_details_view.dart';
 import '../login_screen.dart';
 import 'admin_extra_modules_views.dart';
+import 'admin_money_split_view.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   final String? adminName;
@@ -160,14 +161,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         final List<dynamic> data = jsonDecode(response.body);
         setState(() {
           _bookings = data.map((item) {
-            return {
-              'id': (item['id'] ?? '').toString(),
-              'resortName': item['resortName'] ?? '',
-              'guestName': item['guestName'] ?? '',
-              'date': item['date'] ?? '',
-              'status': item['status'] ?? 'Pending',
-              'amount': item['amount'] ?? 0.0,
-            };
+            return Map<String, dynamic>.from(item as Map).map(
+              (k, v) => MapEntry(k.toString(), v),
+            )..['bookingType'] ??= 'Online';
           }).toList();
         });
       }
@@ -501,24 +497,44 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     _addAuditLog('New user account registered: ${user['name']}');
     try {
       final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
+      final payload = {
+        'emailOrPhone': user['phone'],
+        'password': 'Password123',
+        'name': user['name'],
+        'email': user['email'],
+        'role': user['role'] ?? '1',
+        'status': user['status'] ?? 'Active',
+        'joinDate': user['joinDate'],
+      };
+      debugPrint('[AddUser] Sending payload: ${jsonEncode(payload)}');
       final response = await http.post(
         Uri.parse('$baseUrl/api/auth/register'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'emailOrPhone': user['phone'],
-          'password': 'Password123',
-          'name': user['name'],
-          'email': user['email'],
-          'role': user['role'] ?? '1',
-          'status': user['status'] ?? 'Active',
-          'joinDate': user['joinDate'],
-        }),
+        body: jsonEncode(payload),
       );
+      debugPrint('[AddUser] Response: ${response.statusCode} ${response.body}');
       if (response.statusCode == 201) {
         _fetchUsersFromBackend();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('User created successfully'), backgroundColor: Colors.green),
+          );
+        }
+      } else {
+        final msg = jsonDecode(response.body)['message'] ?? 'Failed to create user';
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error: $msg'), backgroundColor: Colors.redAccent),
+          );
+        }
       }
     } catch (e) {
       debugPrint('Error adding user: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Network error: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
     }
   }
 
@@ -653,6 +669,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           'date': bk['date'],
           'status': bk['status'],
           'amount': bk['amount'],
+          'bookingType': bk['bookingType'] ?? 'Offline',
+          'peopleCount': bk['peopleCount'],
+          'roomsCount': bk['roomsCount'],
+          'lockersCount': bk['lockersCount'],
+          'serviceOptions': bk['serviceOptions'],
+          'category': bk['category'],
         }),
       );
       if (response.statusCode == 201) {
@@ -676,6 +698,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           'date': bk['date'],
           'status': bk['status'],
           'amount': bk['amount'],
+          'bookingType': bk['bookingType'] ?? 'Online',
+          'peopleCount': bk['peopleCount'],
+          'roomsCount': bk['roomsCount'],
+          'lockersCount': bk['lockersCount'],
+          'serviceOptions': bk['serviceOptions'],
+          'category': bk['category'],
         }),
       );
       if (response.statusCode == 200) {
@@ -752,6 +780,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           onUserUpdated: _handleUserUpdated,
           onUserDeleted: _handleUserDeleted,
         );
+      case 5:
+        return const AdminMoneySplitView();
       default:
         return AdminDashboardView(
           resorts: _resorts,
@@ -774,12 +804,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       2: 'Location',
       3: 'Booking',
       4: 'Guest',
+      5: 'Merchant Settlement',
     };
     return titles[index] ?? 'Dashboard';
   }
 
   int _getBottomBarIndex(int selectedIndex) {
-    if (selectedIndex >= 0 && selectedIndex <= 4) return selectedIndex;
+    if (selectedIndex >= 0 && selectedIndex <= 5) return selectedIndex;
     return 0;
   }
 
@@ -900,6 +931,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               activeIcon: Icon(Icons.people),
               label: 'Guest',
             ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              activeIcon: Icon(Icons.account_balance_wallet),
+              label: 'Settlement',
+            ),
           ],
         ),
       ),
@@ -913,6 +949,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       {'index': 2, 'label': 'Location', 'icon': Icons.location_on_rounded},
       {'index': 3, 'label': 'Booking', 'icon': Icons.book_online_rounded},
       {'index': 4, 'label': 'Guest', 'icon': Icons.people_alt_rounded},
+      {'index': 5, 'label': 'Merchant Settlement', 'icon': Icons.account_balance_wallet_rounded},
     ];
 
     return Container(

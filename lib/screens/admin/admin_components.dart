@@ -53,107 +53,104 @@ class AdminStatCard extends StatelessWidget {
           hoverColor: iconColor.withValues(alpha: 0.04),
           splashColor: iconColor.withValues(alpha: 0.08),
           child: Padding(
-            padding: EdgeInsets.all(isMobile ? 10 : 14),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.topLeft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Container(
-                        padding: EdgeInsets.all(isMobile ? 8 : 12),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [iconBg.withOpacity(0.8), iconBg],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                          boxShadow: [
-                            BoxShadow(
-                              color: iconBg.withOpacity(0.4),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
+            padding: EdgeInsets.all(isMobile ? 8 : 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(isMobile ? 6 : 12),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [iconBg.withOpacity(0.8), iconBg],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
-                        child: Icon(icon, color: iconColor, size: isMobile ? 20 : 24),
-                      ),
-                      if (trendText != null && trendText!.isNotEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: isPositiveTrend
-                                ? const Color(0xFFDCFCE7)
-                                : const Color(0xFFFFEDD5),
-                            borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: [
+                          BoxShadow(
+                            color: iconBg.withOpacity(0.4),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isPositiveTrend ? Icons.trending_up : Icons.trending_down,
-                                size: 11,
+                        ],
+                      ),
+                      child: Icon(icon, color: iconColor, size: isMobile ? 16 : 24),
+                    ),
+                    if (trendText != null && trendText!.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: isPositiveTrend
+                              ? const Color(0xFFDCFCE7)
+                              : const Color(0xFFFFEDD5),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isPositiveTrend ? Icons.trending_up : Icons.trending_down,
+                              size: 10,
+                              color: isPositiveTrend
+                                  ? const Color(0xFF15803D)
+                                  : const Color(0xFFC2410C),
+                            ),
+                            const SizedBox(width: 2),
+                            Text(
+                              trendText!,
+                              style: GoogleFonts.inter(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
                                 color: isPositiveTrend
                                     ? const Color(0xFF15803D)
                                     : const Color(0xFFC2410C),
                               ),
-                              const SizedBox(width: 3),
-                              Text(
-                                trendText!,
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: isPositiveTrend
-                                      ? const Color(0xFF15803D)
-                                      : const Color(0xFFC2410C),
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                    ],
-                  ),
-                  SizedBox(height: isMobile ? 8 : 12),
-                  Text(
-                    value,
-                    style: GoogleFonts.inter(
-                      fontSize: isMobile ? 20 : 26,
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF0F172A),
-                      height: 1.1,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: isMobile ? 11 : 13,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF334155),
-                    ),
-                  ),
-                  if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
+                      ),
+                  ],
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      subtitle!,
+                      value,
+                      style: GoogleFonts.inter(
+                        fontSize: isMobile ? 16 : 24,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF0F172A),
+                        height: 1.0,
+                      ),
+                    ),
+                    Text(
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.inter(
-                        fontSize: isMobile ? 10 : 11,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
+                        fontSize: isMobile ? 10 : 12,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF334155),
                       ),
                     ),
+                    if (subtitle != null && subtitle!.isNotEmpty)
+                      Text(
+                        subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: isMobile ? 8 : 10,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
                   ],
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

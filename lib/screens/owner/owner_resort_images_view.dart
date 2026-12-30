@@ -28,6 +28,7 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
   String? _selectedResortId;
   String? _selectedResortName;
   bool _isLoadingImages = false;
+  String _selectedCategory = 'All';
 
   // Real images loaded from file-server folder and resort state
   List<Map<String, dynamic>> _images = [];
@@ -1225,42 +1226,47 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
 
     final currentResort = _getCurrentResort();
     final currentResortName = currentResort != null ? _getResortName(currentResort) : (_selectedResortName ?? 'Resort');
-    final currentId = currentResort != null ? _getResortId(currentResort, _getCurrentResortIndex() >= 0 ? _getCurrentResortIndex() : 0) : (_selectedResortId ?? '1');
+    final currentId = currentResort != null ? _getResortId(currentResort, _getCurrentResortIndex()) : (_selectedResortId ?? '1');
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Loading state or Content
-          if (_isLoadingImages)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 60),
-              child: Center(
-                child: Column(
-                  children: [
-                    CircularProgressIndicator(color: Color(0xFF3E7C59)),
-                    SizedBox(height: 16),
-                    Text(
-                      'Loading photos from file server...',
-                      style: TextStyle(color: Colors.black54, fontSize: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildGalleryHeader(currentResortName),
+              const SizedBox(height: 16),
+              if (_isLoadingImages)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 60),
+                  child: Center(
+                    child: Column(
+                      children: [
+                        CircularProgressIndicator(color: Color(0xFF0D5F52)),
+                        SizedBox(height: 16),
+                        Text(
+                          'Loading photos from file server...',
+                          style: TextStyle(color: Colors.black54, fontSize: 14),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-            )
-          else if (_images.isEmpty)
-            // Empty State Card matching requested UI
-            _buildEmptyUploadCard(currentId, currentResortName)
-          else
-            // Gallery Grid
-            _buildGalleryView(currentId, currentResortName),
-        ],
+                  ),
+                )
+              else if (_images.isEmpty)
+                Center(child: _buildEmptyUploadCard(currentId, currentResortName))
+              else ...[
+                _buildCategoryFilters(),
+                const SizedBox(height: 12),
+                ..._filteredImages.asMap().entries.map((entry) => _buildImageCard(entry.value, entry.key)),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
-
-
 
   /// Empty State Card exactly matching the user's design
   Widget _buildEmptyUploadCard(String resortId, String resortName) {
@@ -1377,126 +1383,281 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
     );
   }
 
-  /// Gallery View when photos exist
-  Widget _buildGalleryView(String resortId, String resortName) {
+  Widget _buildGalleryHeader(String resortName) {
+    final resorts = widget.resorts;
+    String? selectedValue;
+    if (resorts.isNotEmpty) {
+      for (int i = 0; i < resorts.length; i++) {
+        if (_getResortId(resorts[i], i) == _selectedResortId) {
+          selectedValue = _getResortId(resorts[i], i);
+          break;
+        }
+      }
+      selectedValue ??= _getResortId(resorts.first, 0);
+    }
+
     return Container(
-      constraints: const BoxConstraints(maxWidth: 1100),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE5ECEA)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Actions
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.grey.withValues(alpha: 0.15)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: resorts.isEmpty
+                    ? Text(
                         resortName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F172A),
+                        ),
+                      )
+                    : DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: selectedValue,
+                          isExpanded: true,
+                          isDense: true,
+                          icon: const Icon(Icons.keyboard_arrow_down, color: Color(0xFF0F172A), size: 22),
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                          ),
+                          items: resorts.asMap().entries.map((entry) {
+                            return DropdownMenuItem<String>(
+                              value: _getResortId(entry.value, entry.key),
+                              child: Text(
+                                _getResortName(entry.value),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: _onResortSelected,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${_images.length} photo${_images.length == 1 ? '' : 's'} available',
-                        style: const TextStyle(fontSize: 12, color: Colors.black54),
-                      ),
-                    ],
-                  ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE9F6EF),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: () => _pickImage(ImageSource.camera),
-                      icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                      label: const Text('Camera'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF3E7C59),
-                        side: const BorderSide(color: Color(0xFF3E7C59)),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                    ),
-                    ElevatedButton.icon(
-                      onPressed: () => _pickImage(ImageSource.gallery),
-                      icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
-                      label: const Text('Add Photos'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF3E7C59),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    Icon(Icons.circle, size: 7, color: Color(0xFF16A34A)),
+                    SizedBox(width: 5),
+                    Text(
+                      'Live Gallery',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF15803D),
                       ),
                     ),
                   ],
                 ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: Text(
+              '${_images.length} photo${_images.length == 1 ? '' : 's'} available',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
           ),
-          const SizedBox(height: 20),
-
-          // Responsive Grid of Images
-          LayoutBuilder(
-            builder: (context, constraints) {
-              int crossAxisCount = 3;
-              if (constraints.maxWidth < 600) {
-                crossAxisCount = 1;
-              } else if (constraints.maxWidth < 900) {
-                crossAxisCount = 2;
-              }
-
-              return GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _images.length,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: crossAxisCount,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                  childAspectRatio: 0.88,
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => _pickImage(ImageSource.camera),
+                  icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                  label: const Text('Camera', style: TextStyle(fontWeight: FontWeight.w700)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFF1F5F4),
+                    foregroundColor: const Color(0xFF0F172A),
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
                 ),
-                itemBuilder: (context, index) {
-                  final img = _images[index];
-                  return _buildImageCard(img);
-                },
-              );
-            },
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => _pickImage(ImageSource.gallery),
+                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                  label: const Text('Add Photos', style: TextStyle(fontWeight: FontWeight.w700)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0D5F52),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildImageCard(Map<String, dynamic> img) {
+  void _onResortSelected(String? id) {
+    if (id == null) return;
+    for (int i = 0; i < widget.resorts.length; i++) {
+      if (_getResortId(widget.resorts[i], i) == id) {
+        setState(() {
+          _selectedResortId = id;
+          _selectedResortName = _getResortName(widget.resorts[i]);
+          _selectedCategory = 'All';
+          _images = [];
+        });
+        _loadImagesForCurrentResort();
+        return;
+      }
+    }
+  }
+
+  Map<String, int> _categoryCounts() {
+    final counts = <String, int>{};
+    for (final img in _images) {
+      final raw = img['category']?.toString().trim() ?? '';
+      final cat = raw.isEmpty ? 'Resort Photo' : raw;
+      counts[cat] = (counts[cat] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  String get _activeCategory {
+    if (_selectedCategory == 'All') return 'All';
+    return _categoryCounts().containsKey(_selectedCategory) ? _selectedCategory : 'All';
+  }
+
+  List<Map<String, dynamic>> get _filteredImages {
+    final active = _activeCategory;
+    if (active == 'All') return _images;
+    return _images.where((img) {
+      final raw = img['category']?.toString().trim() ?? '';
+      final cat = raw.isEmpty ? 'Resort Photo' : raw;
+      return cat == active;
+    }).toList();
+  }
+
+  Widget _buildCategoryFilters() {
+    final counts = _categoryCounts();
+    final active = _activeCategory;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _buildFilterChip(
+          'All ${_images.length}',
+          active == 'All',
+          () => setState(() => _selectedCategory = 'All'),
+        ),
+        ...counts.entries.map((entry) {
+          return _buildFilterChip(
+            '${entry.key} ${entry.value}',
+            active == entry.key,
+            () => setState(() => _selectedCategory = entry.key),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _buildFilterChip(String label, bool selected, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF0D5F52) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: selected ? const Color(0xFF0D5F52) : const Color(0xFFE2E8F0)),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: selected ? Colors.white : const Color(0xFF475569),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _circleAction(IconData icon, String tooltip, VoidCallback onTap) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.5),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: IconButton(
+        icon: Icon(icon, color: Colors.white, size: 17),
+        tooltip: tooltip,
+        onPressed: onTap,
+        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        padding: EdgeInsets.zero,
+      ),
+    );
+  }
+
+  String _niceTitle(String fileName) {
+    var name = fileName;
+    final dot = name.lastIndexOf('.');
+    if (dot > 0) name = name.substring(0, dot);
+    name = name.replaceAll(RegExp(r'[_\-]+'), ' ').trim();
+    if (name.isEmpty) return 'Resort Photo';
+    return name
+        .split(RegExp(r'\s+'))
+        .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
+        .join(' ');
+  }
+
+  Widget _buildImageCard(Map<String, dynamic> img, int index) {
     final isCover = _isCoverImage(img);
     final Uint8List? bytes = img['bytes'];
     final String fullUrl = _resolveImageUrl(img['url']);
-    final String fileName = img['fileName'] ?? 'photo.jpg';
+    final String fileName = (img['fileName'] ?? 'photo.jpg').toString();
+    final String title = _niceTitle(fileName);
+    final String rawCategory = img['category']?.toString().trim() ?? '';
+    final String category = rawCategory.isEmpty ? 'Resort Photo' : rawCategory;
 
     return Container(
+      margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isCover ? const Color(0xFF3E7C59) : Colors.grey.withValues(alpha: 0.15),
-          width: isCover ? 2 : 1,
-        ),
+        border: Border.all(color: const Color(0xFFE6ECEA)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
+            blurRadius: 12,
             offset: const Offset(0, 4),
           ),
         ],
@@ -1505,8 +1666,9 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Image Area with overlays
-          Expanded(
+          SizedBox(
+            height: 200,
+            width: double.infinity,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -1519,33 +1681,26 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
                           fit: BoxFit.cover,
                           loadingBuilder: (context, child, loadingProgress) {
                             if (loadingProgress == null) return child;
-                            return Container(
-                              color: const Color(0xFFF0F4F2),
-                              child: const Center(
+                            return const ColoredBox(
+                              color: Color(0xFFF0F4F2),
+                              child: Center(
                                 child: SizedBox(
                                   width: 24,
                                   height: 24,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Color(0xFF006E65),
-                                  ),
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0D5F52)),
                                 ),
                               ),
                             );
                           },
                           errorBuilder: (context, error, stackTrace) {
                             debugPrint('Owner image load failed: $fullUrl -> $error');
-                            return Container(
+                            return ColoredBox(
                               color: Colors.grey.shade200,
-                              child: const Center(
-                                child: Icon(Icons.broken_image_outlined, color: Colors.grey, size: 36),
-                              ),
+                              child: const Center(child: Icon(Icons.broken_image_outlined, color: Colors.grey, size: 36)),
                             );
                           },
                         ),
                 ),
-
-                // Primary Cover Badge
                 if (isCover)
                   Positioned(
                     top: 10,
@@ -1553,145 +1708,126 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF3E7C59),
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: const [
-                          BoxShadow(color: Colors.black26, blurRadius: 4),
-                        ],
+                        color: Colors.black.withValues(alpha: 0.58),
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.star, color: Colors.amber, size: 14),
+                          Icon(Icons.star, color: Colors.white, size: 14),
                           SizedBox(width: 4),
                           Text(
                             'Primary Cover',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
                           ),
                         ],
                       ),
                     ),
                   ),
-
-                // Top right actions (Edit & Delete)
                 Positioned(
                   top: 8,
                   right: 8,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Material(
-                        color: Colors.black.withValues(alpha: 0.5),
-                        shape: const CircleBorder(),
-                        child: IconButton(
-                          icon: const Icon(Icons.crop_rotate, color: Colors.white, size: 18),
-                          tooltip: 'Edit & Crop photo',
-                          onPressed: () => _editExistingImage(img),
-                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                          padding: EdgeInsets.zero,
-                        ),
-                      ),
+                      _circleAction(Icons.edit_outlined, 'Edit photo', () => _editExistingImage(img)),
                       const SizedBox(width: 6),
-                      Material(
-                        color: Colors.black.withValues(alpha: 0.5),
-                        shape: const CircleBorder(),
-                        child: IconButton(
-                          icon: const Icon(Icons.delete_outline, color: Colors.white, size: 18),
-                          tooltip: 'Delete image',
-                          onPressed: () => _deleteImage(img),
-                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                          padding: EdgeInsets.zero,
-                        ),
-                      ),
+                      _circleAction(Icons.delete_outline, 'Delete photo', () => _deleteImage(img)),
                     ],
                   ),
                 ),
               ],
             ),
           ),
-
-          // Details footer
           Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  fileName,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  img['category']?.toString() ?? 'Resort Photo',
-                  style: const TextStyle(color: Colors.black54, fontSize: 11),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    InkWell(
-                      onTap: () => _editExistingImage(img),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.crop_rotate, size: 14, color: Color(0xFF3E7C59)),
-                          SizedBox(width: 4),
-                          Text(
-                            'Edit',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF3E7C59),
-                            ),
-                          ),
-                        ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    if (!isCover)
-                      InkWell(
-                        onTap: () => _setAsCover(img),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.star_border, size: 14, color: Color(0xFF3E7C59)),
-                            SizedBox(width: 4),
-                            Text(
-                              'Set Cover',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF3E7C59),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      const Text(
-                        'Active Cover',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF3E7C59),
-                        ),
+                      const SizedBox(height: 3),
+                      Text(
+                        category,
+                        style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
                       ),
-                    const Spacer(),
-                    IconButton(
-                      icon: const Icon(Icons.fullscreen, size: 18, color: Colors.grey),
-                      tooltip: 'Preview',
-                      onPressed: () => _openLightbox(img),
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      padding: EdgeInsets.zero,
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 100),
+                  child: Text(
+                    fileName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFEEF2F1)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                TextButton.icon(
+                  onPressed: () => _editExistingImage(img),
+                  icon: const Icon(Icons.edit_outlined, size: 15, color: Color(0xFF0D5F52)),
+                  label: const Text(
+                    'Edit',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0D5F52)),
+                  ),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    minimumSize: const Size(0, 0),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                if (!isCover)
+                  TextButton.icon(
+                    onPressed: () => _setAsCover(img),
+                    icon: const Icon(Icons.star_border, size: 15, color: Color(0xFF1E8A66)),
+                    label: const Text(
+                      'Set as Cover',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E8A66)),
                     ),
-                  ],
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: const Size(0, 0),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  )
+                else
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.sync, size: 15, color: Color(0xFF1E8A66)),
+                        SizedBox(width: 4),
+                        Text(
+                          'Active Cover',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E8A66)),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Spacer(),
+                const Padding(
+                  padding: EdgeInsets.only(right: 4),
+                  child: Icon(Icons.drag_handle, size: 20, color: Color(0xFF94A3B8)),
                 ),
               ],
             ),

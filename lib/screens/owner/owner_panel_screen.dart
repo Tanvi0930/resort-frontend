@@ -34,6 +34,7 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
   late List<Map<String, dynamic>> _locations;
   late List<Map<String, dynamic>> _bookings;
   late List<Map<String, dynamic>> _activities;
+  List<Map<String, dynamic>> _users = [];
 
   @override
   void initState() {
@@ -50,6 +51,7 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
     _fetchLocationsFromBackend();
     _fetchResortsFromBackend();
     _fetchBookingsFromBackend();
+    _fetchUsersFromBackend();
   }
 
   Future<void> _fetchResortsFromBackend() async {
@@ -85,23 +87,31 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
           };
         }).toList();
 
-        // Strict Account-Wise Filtering for Owner Panel:
-        final String savedName = await AuthService.getSavedName();
-        final String activeOwner = savedName.isNotEmpty ? savedName.trim() : (widget.ownerName ?? '').trim();
+        // Strict owner-wise resort filtering.
+        final session = await AuthService.getSession();
+        final String activeOwner = ((session?['name'] ?? widget.ownerName) ?? '').toString().trim();
+        final String ownerEmail = (session?['email'] ?? '').toString().trim().toLowerCase();
+        final String ownerPhone = (session?['phone'] ?? '').toString().trim();
         List<Map<String, dynamic>> filteredResorts = allResorts;
 
-        if (activeOwner.isNotEmpty &&
-            activeOwner.toLowerCase() != 'owner' &&
-            activeOwner.toLowerCase() != 'admin') {
-          final cleanOwner = activeOwner.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-          final matched = allResorts.where((r) {
-            final cleanResort = (r['name'] ?? '').toString().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-            return cleanResort.contains(cleanOwner) || cleanOwner.contains(cleanResort);
-          }).toList();
+        final isGeneric = activeOwner.isEmpty ||
+            activeOwner.toLowerCase() == 'owner' ||
+            activeOwner.toLowerCase() == 'admin';
 
-          if (matched.isNotEmpty) {
-            filteredResorts = matched;
-          }
+        if (!isGeneric) {
+          final cleanOwner = activeOwner.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+          filteredResorts = allResorts.where((r) {
+            final resortName = (r['name'] ?? '').toString().trim();
+            final cleanResort = resortName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+            final resortEmail = (r['email'] ?? '').toString().trim().toLowerCase();
+            final resortPhone = (r['contactNo'] ?? '').toString().trim();
+
+            final nameMatch = cleanOwner.isNotEmpty && cleanResort.isNotEmpty &&
+                (cleanResort.contains(cleanOwner) || cleanOwner.contains(cleanResort));
+            final emailMatch = ownerEmail.isNotEmpty && ownerEmail != 'not provided' && resortEmail.isNotEmpty && resortEmail == ownerEmail;
+            final phoneMatch = ownerPhone.isNotEmpty && resortPhone.isNotEmpty && resortPhone == ownerPhone;
+            return nameMatch || emailMatch || phoneMatch;
+          }).toList();
         }
 
         if (mounted) {
@@ -130,6 +140,7 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
             'date': item['date'] ?? '',
             'status': item['status'] ?? 'Pending',
             'amount': item['amount'] ?? 0.0,
+            'bookingType': item['bookingType'] ?? 'Online',
           };
         }).toList();
 
@@ -215,6 +226,32 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
       }
     } catch (e) {
       debugPrint('Error fetching locations: $e');
+    }
+  }
+
+  Future<void> _fetchUsersFromBackend() async {
+    try {
+      final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
+      final response = await http.get(Uri.parse('$baseUrl/api/auth/users'));
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        if (mounted) {
+          setState(() {
+            _users = data.map((item) {
+              return {
+                'id': (item['id'] ?? '').toString(),
+                'name': item['name'] ?? '',
+                'email': item['email'] ?? '',
+                'phone': item['emailOrPhone'] ?? '',
+                'role': item['role'] ?? '1',
+                'status': item['status'] ?? 'Active',
+              };
+            }).toList();
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error fetching users: $e');
     }
   }
 
@@ -420,6 +457,12 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
           'date': bk['date'],
           'status': bk['status'],
           'amount': bk['amount'],
+          'bookingType': bk['bookingType'] ?? 'Offline',
+          'peopleCount': bk['peopleCount'],
+          'roomsCount': bk['roomsCount'],
+          'lockersCount': bk['lockersCount'],
+          'serviceOptions': bk['serviceOptions'],
+          'category': bk['category'],
         }),
       );
       if (response.statusCode == 201) {
@@ -446,6 +489,12 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
           'date': bk['date'],
           'status': bk['status'],
           'amount': bk['amount'],
+          'bookingType': bk['bookingType'] ?? 'Online',
+          'peopleCount': bk['peopleCount'],
+          'roomsCount': bk['roomsCount'],
+          'lockersCount': bk['lockersCount'],
+          'serviceOptions': bk['serviceOptions'],
+          'category': bk['category'],
         }),
       );
       if (response.statusCode == 200) {
@@ -497,7 +546,7 @@ class _OwnerPanelScreenState extends State<OwnerPanelScreen> {
       case 2:
         return AdminBookingsView(
           bookings: _bookings,
-          users: const [],
+          users: _users,
           locations: _resorts,
           onBookingAdded: _handleBookingAdded,
           onBookingUpdated: _handleBookingUpdated,

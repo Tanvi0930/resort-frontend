@@ -249,7 +249,7 @@ class AdminDashboardView extends StatelessWidget {
             crossAxisCount: crossCount,
             crossAxisSpacing: 16,
             mainAxisSpacing: 16,
-            childAspectRatio: isDesktop ? 1.85 : (isTablet ? 1.55 : 1.35),
+            childAspectRatio: isDesktop ? 1.85 : (isTablet ? 1.55 : 1.6),
           ),
           itemCount: cards.length,
           itemBuilder: (context, index) => cards[index],
@@ -1043,24 +1043,21 @@ class AdminDashboardView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Row(
-            children: actions.map((act) {
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: _buildQuickActionButton(
-                    act['icon'] as IconData,
-                    act['label'] as String,
-                    act['color'] as Color,
-                    act['bg'] as Color,
-                    () => onNavigate(act['index'] as int),
-                  ),
+        Row(
+          children: actions.map((act) {
+            return Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: _buildQuickActionButton(
+                  act['icon'] as IconData,
+                  act['label'] as String,
+                  act['color'] as Color,
+                  act['bg'] as Color,
+                  () => onNavigate(act['index'] as int),
                 ),
-              );
-            }).toList(),
-          ),
+              ),
+            );
+          }).toList(),
         ),
       ],
     );
@@ -1071,8 +1068,8 @@ class AdminDashboardView extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 52,
-          height: 52,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(14),

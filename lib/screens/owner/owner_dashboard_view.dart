@@ -53,34 +53,37 @@ class OwnerDashboardView extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: Colors.grey),
               ),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
                 ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.calendar_today_outlined,
-                        size: 14, color: Colors.grey),
-                    SizedBox(width: 8),
-                    Text(
-                      '20 May 2025 - 26 May 2025',
-                      style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF1E2D27)),
-                    ),
-                  ],
-                ),
+                child: Builder(builder: (context) {
+                  final now = DateTime.now();
+                  final weekAgo = now.subtract(const Duration(days: 6));
+                  final months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+                  final label = '${weekAgo.day} ${months[weekAgo.month - 1]} ${weekAgo.year} - ${now.day} ${months[now.month - 1]} ${now.year}';
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.calendar_today_outlined, size: 14, color: Colors.grey),
+                      const SizedBox(width: 8),
+                      Text(
+                        label,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E2D27)),
+                      ),
+                    ],
+                  );
+                }),
               ),
             ],
           ),
           const SizedBox(height: 20),
           _buildStatsGrid(isDesktop, isTablet, totalResorts, totalRooms,
               totalBookingsCount, displayEarnings),
+          const SizedBox(height: 24),
+          _buildQuickActionsCard(),
           const SizedBox(height: 24),
           if (isDesktop) ...[
             Row(
@@ -113,19 +116,9 @@ class OwnerDashboardView extends StatelessWidget {
           ],
           const SizedBox(height: 24),
           if (isDesktop)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 2, child: _buildQuickActionsCard()),
-                const SizedBox(width: 20),
-                Expanded(flex: 3, child: _buildActivityLogCard()),
-              ],
-            )
-          else ...[
-            _buildQuickActionsCard(),
-            const SizedBox(height: 20),
+            _buildActivityLogCard()
+          else
             _buildActivityLogCard(),
-          ],
         ],
       ),
     );
@@ -291,7 +284,42 @@ class OwnerDashboardView extends StatelessWidget {
     );
   }
 
+  /// Builds monthly booking counts for the last 6 months from real bookings data.
+  List<FlSpot> _buildMonthlySpots() {
+    final now = DateTime.now();
+    final counts = List<double>.filled(6, 0);
+    for (var b in bookings) {
+      final raw = (b['date'] ?? '').toString();
+      if (raw.isEmpty) continue;
+      try {
+        final date = DateTime.tryParse(raw);
+        if (date == null) continue;
+        for (int i = 0; i < 6; i++) {
+          final target = DateTime(now.year, now.month - (5 - i));
+          if (date.year == target.year && date.month == target.month) {
+            counts[i]++;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+    return List.generate(6, (i) => FlSpot(i.toDouble(), counts[i]));
+  }
+
+  /// Returns the last 6 month abbreviations ending at current month.
+  List<String> _buildMonthLabels() {
+    final now = DateTime.now();
+    const abbr = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return List.generate(6, (i) {
+      final month = (now.month - (5 - i) - 1) % 12;
+      return abbr[month < 0 ? month + 12 : month];
+    });
+  }
+
   Widget _buildBookingsOverviewCard() {
+    final spots = _buildMonthlySpots();
+    final monthLabels = _buildMonthLabels();
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -337,12 +365,9 @@ class OwnerDashboardView extends StatelessWidget {
                     sideTitles: SideTitles(
                       showTitles: true,
                       getTitlesWidget: (value, meta) {
-                        const months = [
-                          'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'
-                        ];
-                        if (value.toInt() >= 0 &&
-                            value.toInt() < months.length) {
-                          return Text(months[value.toInt()],
+                        final idx = value.toInt();
+                        if (idx >= 0 && idx < monthLabels.length) {
+                          return Text(monthLabels[idx],
                               style: const TextStyle(
                                   fontSize: 10, color: Colors.grey));
                         }
@@ -364,14 +389,7 @@ class OwnerDashboardView extends StatelessWidget {
                 borderData: FlBorderData(show: false),
                 lineBarsData: [
                   LineChartBarData(
-                    spots: const [
-                      FlSpot(0, 12),
-                      FlSpot(1, 20),
-                      FlSpot(2, 15),
-                      FlSpot(3, 30),
-                      FlSpot(4, 25),
-                      FlSpot(5, 38),
-                    ],
+                    spots: spots,
                     isCurved: true,
                     color: const Color(0xFF0F4C43),
                     barWidth: 3,
@@ -391,6 +409,18 @@ class OwnerDashboardView extends StatelessWidget {
   }
 
   Widget _buildBookingsByStatusCard() {
+    final total = bookings.length;
+    final confirmed = bookings.where((b) => b['status'] == 'Confirmed' || b['status'] == 'Completed').length;
+    final pending = bookings.where((b) => b['status'] == 'Pending').length;
+    final cancelled = bookings.where((b) => b['status'] == 'Cancelled').length;
+
+    double confirmedPct = total > 0 ? (confirmed / total * 100) : 0;
+    double pendingPct   = total > 0 ? (pending   / total * 100) : 0;
+    double cancelledPct = total > 0 ? (cancelled / total * 100) : 0;
+
+    // Ensure pie chart always has something to show when no data
+    final hasData = total > 0;
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -417,41 +447,49 @@ class OwnerDashboardView extends StatelessWidget {
           const SizedBox(height: 20),
           SizedBox(
             height: 160,
-            child: PieChart(
-              PieChartData(
-                sectionsSpace: 2,
-                centerSpaceRadius: 40,
-                sections: [
-                  PieChartSectionData(
-                      value: 45,
-                      title: '45%',
-                      color: const Color(0xFF0F4C43),
-                      radius: 50,
-                      titleStyle: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white)),
-                  PieChartSectionData(
-                      value: 30,
-                      title: '30%',
-                      color: const Color(0xFFE5A93C),
-                      radius: 50,
-                      titleStyle: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white)),
-                  PieChartSectionData(
-                      value: 25,
-                      title: '25%',
-                      color: const Color(0xFFE57373),
-                      radius: 50,
-                      titleStyle: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white)),
-                ],
-              ),
-            ),
+            child: hasData
+                ? PieChart(
+                    PieChartData(
+                      sectionsSpace: 2,
+                      centerSpaceRadius: 40,
+                      sections: [
+                        if (confirmed > 0)
+                          PieChartSectionData(
+                              value: confirmedPct,
+                              title: '${confirmedPct.toStringAsFixed(0)}%',
+                              color: const Color(0xFF0F4C43),
+                              radius: 50,
+                              titleStyle: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white)),
+                        if (pending > 0)
+                          PieChartSectionData(
+                              value: pendingPct,
+                              title: '${pendingPct.toStringAsFixed(0)}%',
+                              color: const Color(0xFFE5A93C),
+                              radius: 50,
+                              titleStyle: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white)),
+                        if (cancelled > 0)
+                          PieChartSectionData(
+                              value: cancelledPct,
+                              title: '${cancelledPct.toStringAsFixed(0)}%',
+                              color: const Color(0xFFE57373),
+                              radius: 50,
+                              titleStyle: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white)),
+                      ],
+                    ),
+                  )
+                : const Center(
+                    child: Text('No bookings yet',
+                        style: TextStyle(color: Colors.grey, fontSize: 13)),
+                  ),
           ),
           const SizedBox(height: 16),
           _buildLegend('Confirmed', const Color(0xFF0F4C43)),
@@ -480,12 +518,7 @@ class OwnerDashboardView extends StatelessWidget {
   }
 
   Widget _buildRecentBookingsCard() {
-    final mockBookings = [
-      {'guest': 'Aryan Mehta', 'status': 'Confirmed', 'amount': '₹15,000'},
-      {'guest': 'Priya Sharma', 'status': 'Pending', 'amount': '₹12,000'},
-      {'guest': 'Rohan Das', 'status': 'Confirmed', 'amount': '₹18,000'},
-      {'guest': 'Sneha Patel', 'status': 'Cancelled', 'amount': '₹9,500'},
-    ];
+    final recent = bookings.take(4).toList();
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -511,7 +544,15 @@ class OwnerDashboardView extends StatelessWidget {
           const Text('Latest guest reservations',
               style: TextStyle(fontSize: 12, color: Colors.grey)),
           const SizedBox(height: 16),
-          ...mockBookings.map((b) => _buildBookingRow(b)),
+          if (recent.isEmpty)
+            const Text('No bookings yet',
+                style: TextStyle(color: Colors.grey, fontSize: 13))
+          else
+            ...recent.map((b) => _buildBookingRow({
+                  'guest': b['guestName'] ?? 'Guest',
+                  'status': b['status'] ?? 'Pending',
+                  'amount': '₹${(b['amount'] as num? ?? 0).toInt()}',
+                })),
         ],
       ),
     );
@@ -522,6 +563,7 @@ class OwnerDashboardView extends StatelessWidget {
     Color statusBg;
     switch (b['status']) {
       case 'Confirmed':
+      case 'Completed':
         statusColor = const Color(0xFF0F4C43);
         statusBg = const Color(0xFFF0F4F2);
         break;
@@ -578,67 +620,115 @@ class OwnerDashboardView extends StatelessWidget {
   }
 
   Widget _buildQuickActionsCard() {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, 4)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Quick Actions',
-              style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1E2D27))),
-          const SizedBox(height: 16),
-          _buildQuickActionBtn(
-              Icons.villa_outlined, 'Manage Resort Details', 4),
-          _buildQuickActionBtn(
-              Icons.calendar_today_outlined, 'View Bookings', 2),
-          _buildQuickActionBtn(
-              Icons.location_on_outlined, 'Manage Locations', 1),
-        ],
-      ),
+    final actions = [
+      {
+        'icon': Icons.location_on_rounded,
+        'label': 'Locations',
+        'index': 1,
+        'color': const Color(0xFF166534),
+        'bg': const Color(0xFFF0FDF4),
+      },
+      {
+        'icon': Icons.book_online_rounded,
+        'label': 'Bookings',
+        'index': 2,
+        'color': const Color(0xFF0284C7),
+        'bg': const Color(0xFFE0F2FE),
+      },
+      {
+        'icon': Icons.villa_rounded,
+        'label': 'Resort Details',
+        'index': 3,
+        'color': const Color(0xFFD97706),
+        'bg': const Color(0xFFFEF3C7),
+      },
+      {
+        'icon': Icons.photo_library_rounded,
+        'label': 'Photo Gallery',
+        'index': 4,
+        'color': const Color(0xFF4F46E5),
+        'bg': const Color(0xFFEEF2FF),
+      },
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Quick Actions',
+          style: GoogleFonts.inter(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: const Color(0xFF0F172A),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: actions.map((act) {
+            return Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: _buildQuickActionBtn(
+                  act['icon'] as IconData,
+                  act['label'] as String,
+                  act['color'] as Color,
+                  act['bg'] as Color,
+                  () => onNavigate(act['index'] as int),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
     );
   }
 
-  Widget _buildQuickActionBtn(IconData icon, String label, int navIndex) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        onTap: () => onNavigate(navIndex),
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+  Widget _buildQuickActionBtn(IconData icon, String label, Color color, Color bg, VoidCallback onTap) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
-            color: const Color(0xFFF7F9F6),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: Colors.grey.withValues(alpha: 0.1)),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, color: const Color(0xFF0F4C43), size: 20),
-              const SizedBox(width: 12),
-              Text(label,
-                  style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: Color(0xFF1E2D27))),
-              const Spacer(),
-              const Icon(Icons.arrow_forward_ios,
-                  size: 12, color: Colors.grey),
+            color: bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color.withValues(alpha: 0.2), width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: color.withValues(alpha: 0.08),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
             ],
           ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(14),
+              hoverColor: color.withValues(alpha: 0.1),
+              splashColor: color.withValues(alpha: 0.15),
+              child: Center(
+                child: Icon(icon, color: color, size: 24),
+              ),
+            ),
+          ),
         ),
-      ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.inter(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF0F172A),
+          ),
+        ),
+      ],
     );
   }
 
@@ -667,7 +757,11 @@ class OwnerDashboardView extends StatelessWidget {
           const Text('Recent actions on your account',
               style: TextStyle(fontSize: 12, color: Colors.grey)),
           const SizedBox(height: 16),
-          ...activities.take(6).map((a) => _buildActivityItem(a)),
+          if (activities.isEmpty)
+            const Text('No recent activity',
+                style: TextStyle(color: Colors.grey, fontSize: 13))
+          else
+            ...activities.take(6).map((a) => _buildActivityItem(a)),
         ],
       ),
     );

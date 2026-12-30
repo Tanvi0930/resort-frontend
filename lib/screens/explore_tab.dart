@@ -185,17 +185,26 @@ class _ExploreTabState extends State<ExploreTab> {
           GestureDetector(
             onTap: _showSortSheet,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 border: Border.all(color: Colors.grey.shade300),
                 borderRadius: BorderRadius.circular(20),
                 color: Colors.white,
               ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(Icons.tune, size: 14, color: Color(0xFF0F172A)),
                   const SizedBox(width: 4),
-                  Text(_selectedSort, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0F172A))),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 80),
+                    child: Text(
+                      _selectedSort,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                    ),
+                  ),
                   const SizedBox(width: 2),
                   const Icon(Icons.keyboard_arrow_down, size: 14, color: Color(0xFF0F172A)),
                 ],

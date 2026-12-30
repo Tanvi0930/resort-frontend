@@ -24,27 +24,34 @@ class _AdminUsersViewState extends State<AdminUsersView> {
   String _searchQuery = '';
   String _statusFilter = 'All';
   final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
 
-  Widget _buildSummaryCard(String label, String count, IconData icon, Color color, Color bg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.1)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w500)),
-              Text(count, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: const Color(0xFF1A1A1A))),
-            ],
-          )
-        ],
+  @override
+  void dispose() {
+    _searchFocus.unfocus();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Widget _buildStatChip(String label, String count, IconData icon, Color color, String filter) {
+    final isSelected = _statusFilter == filter;
+    return GestureDetector(
+      onTap: () => setState(() => _statusFilter = filter),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? color.withValues(alpha: 0.08) : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 16),
+            const SizedBox(height: 4),
+            Text(count, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
+            Text(label, style: TextStyle(fontSize: 9, color: color.withValues(alpha: 0.7), fontWeight: FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis),
+          ],
+        ),
       ),
     );
   }
@@ -187,41 +194,31 @@ class _AdminUsersViewState extends State<AdminUsersView> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            value: selectedUserType,
-                            decoration: const InputDecoration(labelText: 'User Type / Role'),
-                            items: const [
-                              DropdownMenuItem(value: '1', child: Text('1 - Regular User')),
-                              DropdownMenuItem(value: '2', child: Text('2 - System Admin')),
-                              DropdownMenuItem(value: '3', child: Text('3 - Resort Owner')),
-                              DropdownMenuItem(value: '4', child: Text('4 - Ticket Scanner')),
-                            ],
-                            onChanged: (val) {
-                              if (val != null) {
-                                setDialogState(() => selectedUserType = val);
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            value: selectedStatus,
-                            decoration: const InputDecoration(labelText: 'Status'),
-                            items: ['Active', 'Suspended'].map((s) {
-                              return DropdownMenuItem(value: s, child: Text(s));
-                            }).toList(),
-                            onChanged: (val) {
-                              if (val != null) {
-                                setDialogState(() => selectedStatus = val);
-                              }
-                            },
-                          ),
-                        ),
+                    DropdownButtonFormField<String>(
+                      value: selectedUserType,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'User Type / Role'),
+                      items: const [
+                        DropdownMenuItem(value: '1', child: Text('User')),
+                        DropdownMenuItem(value: '2', child: Text('System Admin')),
+                        DropdownMenuItem(value: '3', child: Text('Resort Host')),
+                        DropdownMenuItem(value: '4', child: Text('Ticket Scanner')),
                       ],
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => selectedUserType = val);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: selectedStatus,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Status'),
+                      items: ['Active', 'Suspended'].map((s) {
+                        return DropdownMenuItem(value: s, child: Text(s));
+                      }).toList(),
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => selectedStatus = val);
+                      },
                     ),
                   ],
                 ),
@@ -333,114 +330,97 @@ class _AdminUsersViewState extends State<AdminUsersView> {
     final activeUsers = widget.users.where((u) => u['status'] == 'Active').length;
     final suspendedUsers = widget.users.where((u) => u['status'] == 'Suspended').length;
 
-    Widget content = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Stats chips row
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFF6C63FF).withValues(alpha: 0.3), width: 1.5,
+                style: BorderStyle.solid),
+            ),
+            child: Row(
+              children: [
+                Expanded(child: _buildStatChip('Total Users', totalGuests.toString(), Icons.people_outline, const Color(0xFF243B53), 'All')),
+                Container(width: 1, height: 32, color: Colors.grey.shade200),
+                Expanded(child: _buildStatChip('Active', activeUsers.toString(), Icons.check_circle_outline, Colors.green.shade600, 'Active')),
+                Container(width: 1, height: 32, color: Colors.grey.shade200),
+                Expanded(child: _buildStatChip('Suspended', suspendedUsers.toString(), Icons.block_outlined, Colors.redAccent, 'Suspended')),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Search + Add User
+          Row(
             children: [
-              GestureDetector(
-                onTap: () => setState(() => _statusFilter = 'All'),
-                child: _buildSummaryCard(
-                  'Total Users',
-                  totalGuests.toString(),
-                  Icons.people_outline,
-                  const Color(0xFF243B53),
-                  _statusFilter == 'All' ? const Color(0xFF243B53).withValues(alpha: 0.08) : Colors.white,
+              Expanded(
+                child: Container(
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.grey.shade200),
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    focusNode: _searchFocus,
+                    decoration: const InputDecoration(
+                      hintText: 'Search user...',
+                      hintStyle: TextStyle(fontSize: 13, color: Colors.grey),
+                      prefixIcon: Icon(Icons.search, size: 18, color: Colors.grey),
+                      border: InputBorder.none,
+                      contentPadding: EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onChanged: (val) => setState(() => _searchQuery = val),
+                  ),
                 ),
               ),
-              const SizedBox(width: 12),
-              GestureDetector(
-                onTap: () => setState(() => _statusFilter = 'Active'),
-                child: _buildSummaryCard(
-                  'Active Users',
-                  activeUsers.toString(),
-                  Icons.check_circle_outline,
-                  Colors.green.shade700,
-                  _statusFilter == 'Active' ? Colors.green.shade700.withValues(alpha: 0.08) : Colors.white,
-                ),
-              ),
-              const SizedBox(width: 12),
-              GestureDetector(
-                onTap: () => setState(() => _statusFilter = 'Suspended'),
-                child: _buildSummaryCard(
-                  'Suspended',
-                  suspendedUsers.toString(),
-                  Icons.block_outlined,
-                  Colors.redAccent,
-                  _statusFilter == 'Suspended' ? Colors.redAccent.withValues(alpha: 0.08) : Colors.white,
+              const SizedBox(width: 10),
+              ElevatedButton.icon(
+                onPressed: () => _showUserFormDialog(),
+                icon: const Icon(Icons.add, size: 16, color: Colors.white),
+                label: const Text('Add User', style: TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0F2D27),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  elevation: 0,
                 ),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Container(
-              width: 220,
-              height: 40,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.grey.shade300, width: 0.8),
-              ),
-              child: TextField(
-                controller: _searchController,
-                decoration: const InputDecoration(
-                  hintText: 'Search user...',
-                  hintStyle: TextStyle(fontSize: 12, color: Colors.grey),
-                  prefixIcon: Icon(Icons.search, size: 16, color: Colors.grey),
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(vertical: 10),
-                ),
-                onChanged: (val) {
-                  setState(() {
-                    _searchQuery = val;
-                  });
-                },
-              ),
-            ),
-            const SizedBox(width: 12),
-            ElevatedButton.icon(
-              onPressed: () => _showUserFormDialog(),
-              icon: const Icon(Icons.add, size: 16, color: Colors.white),
-              label: const Text('Add User', style: TextStyle(fontSize: 12, color: Colors.white)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0F4C43),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        _filteredUsers.isEmpty
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 40),
-                  child: Column(
-                    children: [
-                      Icon(Icons.people_outline, size: 64, color: Colors.grey.shade300),
-                      const SizedBox(height: 12),
-                      const Text('No users found.', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.w500)),
-                    ],
-                  ),
-                ),
-              )
-            : isDesktop
-                ? _buildUserTable()
-                : _buildUserCardList(),
-      ],
-    );
+          const SizedBox(height: 14),
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: content,
+          // User list
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFF6C63FF).withValues(alpha: 0.3), width: 1.5),
+            ),
+            child: _filteredUsers.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 40),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          Icon(Icons.people_outline, size: 48, color: Colors.grey.shade300),
+                          const SizedBox(height: 10),
+                          const Text('No users found.', style: TextStyle(color: Colors.grey)),
+                        ],
+                      ),
+                    ),
+                  )
+                : isDesktop
+                    ? _buildUserTable()
+                    : _buildUserCardList(),
+          ),
+        ],
+      ),
     );
   }
 
@@ -545,30 +525,35 @@ class _AdminUsersViewState extends State<AdminUsersView> {
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: _filteredUsers.length,
-      separatorBuilder: (_, __) => const Divider(color: Color(0xFFEEEEEE), height: 1),
+      separatorBuilder: (_, __) => Divider(color: Colors.grey.shade100, height: 1),
       itemBuilder: (context, index) {
         final u = _filteredUsers[index];
         final isActive = u['status'] == 'Active';
-        final statusColor = isActive ? Colors.green.shade700 : Colors.redAccent;
-        
+        final statusColor = isActive ? Colors.green.shade600 : Colors.redAccent;
+        final roleColor = _getUserTypeColor(u['role']);
+
+        // Build initials from name
+        final nameParts = (u['name'] as String).trim().split(' ');
+        final initials = nameParts.length >= 2
+            ? '${nameParts[0][0]}${nameParts[1][0]}'.toUpperCase()
+            : nameParts[0].substring(0, nameParts[0].length.clamp(0, 2)).toUpperCase();
+
         return InkWell(
           onTap: () => _showUserDetailBottomSheet(u),
-          borderRadius: BorderRadius.circular(12),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
             child: Row(
               children: [
-                // Avatar with online status dot indicator
                 Stack(
                   children: [
                     CircleAvatar(
-                      radius: 20,
-                      backgroundColor: _getUserTypeColor(u['role']).withValues(alpha: 0.12),
-                      child: Icon(Icons.person, size: 20, color: _getUserTypeColor(u['role'])),
+                      radius: 22,
+                      backgroundColor: roleColor.withValues(alpha: 0.15),
+                      child: Text(initials, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: roleColor)),
                     ),
                     Positioned(
-                      bottom: 0,
-                      right: 0,
+                      bottom: 1,
+                      right: 1,
                       child: Container(
                         width: 10,
                         height: 10,
@@ -582,46 +567,35 @@ class _AdminUsersViewState extends State<AdminUsersView> {
                   ],
                 ),
                 const SizedBox(width: 12),
-                
-                // Name & Role Badge
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        u['name'],
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1A1A1A)),
-                      ),
-                      const SizedBox(height: 4),
+                      Text(u['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1A1A1A))),
+                      const SizedBox(height: 3),
                       Row(
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: _getUserTypeColor(u['role']).withValues(alpha: 0.1),
+                              color: roleColor.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(4),
                             ),
-                            child: Text(
-                              _getRoleName(u['role']),
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                                color: _getUserTypeColor(u['role']),
-                              ),
-                            ),
+                            child: Text(_getRoleName(u['role']), style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: roleColor)),
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            u['phone'],
-                            style: const TextStyle(fontSize: 11, color: Colors.grey),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              u['phone'] ?? '',
+                              style: const TextStyle(fontSize: 11, color: Colors.grey),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ],
                       ),
                     ],
                   ),
                 ),
-                
-                // Trailing Info Chevron
                 Icon(Icons.chevron_right, color: Colors.grey.shade400, size: 20),
               ],
             ),
@@ -642,7 +616,7 @@ class _AdminUsersViewState extends State<AdminUsersView> {
       ),
       backgroundColor: Colors.white,
       builder: (context) {
-        return Padding(
+        return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -829,11 +803,11 @@ class _AdminUsersViewState extends State<AdminUsersView> {
 
   String _getRoleName(String? type) {
     switch (type) {
-      case '1': return 'Regular User';
+      case '1': return 'User';
       case '2': return 'System Admin';
-      case '3': return 'Resort Owner';
+      case '3': return 'Resort Host';
       case '4': return 'Ticket Scanner';
-      default: return 'Regular User';
+      default: return 'User';
     }
   }
 

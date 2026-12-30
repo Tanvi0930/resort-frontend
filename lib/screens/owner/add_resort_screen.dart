@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import '../../file_server_config.dart';
+import '../../api_configue.dart';
 
 class AddResortScreen extends StatefulWidget {
   final List<Map<String, dynamic>> locations;
@@ -26,6 +27,7 @@ class _AddResortScreenState extends State<AddResortScreen> {
   final _formKey = GlobalKey<FormState>();
   
   late TextEditingController _nameController;
+  late TextEditingController _ownerPhoneController;
   late TextEditingController _contactController;
   late TextEditingController _emailController;
   late TextEditingController _roomsController;
@@ -62,6 +64,7 @@ class _AddResortScreenState extends State<AddResortScreen> {
     final r = widget.resortToEdit;
 
     _nameController = TextEditingController(text: isEditing ? (r!['name'] ?? '') : '');
+    _ownerPhoneController = TextEditingController(text: isEditing ? (r!['ownerPhone'] ?? '') : '');
     _contactController = TextEditingController(text: isEditing ? (r!['contactNo'] ?? '') : '');
     _emailController = TextEditingController(text: isEditing ? (r!['email'] ?? '') : '');
     _roomsController = TextEditingController(text: isEditing ? '${r!['rooms'] ?? ''}' : '');
@@ -111,6 +114,7 @@ class _AddResortScreenState extends State<AddResortScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _ownerPhoneController.dispose();
     _contactController.dispose();
     _emailController.dispose();
     _roomsController.dispose();
@@ -134,6 +138,13 @@ class _AddResortScreenState extends State<AddResortScreen> {
       );
       return;
     }
+    final ownerPhone = _ownerPhoneController.text.trim();
+    if (ownerPhone.isEmpty || ownerPhone.length != 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a valid 10-digit owner phone number')),
+      );
+      return;
+    }
 
     setState(() => _isSaving = true);
 
@@ -154,6 +165,7 @@ class _AddResortScreenState extends State<AddResortScreen> {
 
     final resortBody = {
       if (widget.resortToEdit != null) 'id': widget.resortToEdit!['id'],
+      'ownerPhone': ownerPhone,
       'name': _nameController.text.trim(),
       'location': '$_selectedCity, $_selectedState',
       'contactNo': _contactController.text.trim(),
@@ -180,6 +192,53 @@ class _AddResortScreenState extends State<AddResortScreen> {
       },
       'category': categoryString,
     };
+
+    // Register or update owner as Resort Host (role '3')
+    try {
+      final baseUrl = ApiConfigue.baseUrl.replaceAll(' ', '');
+      // Check if user already exists
+      final checkRes = await http.get(Uri.parse('$baseUrl/api/auth/users'));
+      if (checkRes.statusCode == 200) {
+        final users = jsonDecode(checkRes.body) as List;
+        final existing = users.firstWhere(
+          (u) => u['emailOrPhone']?.toString() == ownerPhone,
+          orElse: () => null,
+        );
+        if (existing != null) {
+          // Update existing user's name/email/role
+          await http.put(
+            Uri.parse('$baseUrl/api/auth/profile/edit'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'userId': existing['id'].toString(),
+              'name': _nameController.text.trim(),
+              'email': _emailController.text.trim(),
+              'role': '3',
+              'status': existing['status'] ?? 'Active',
+            }),
+          );
+        } else {
+          // Register new owner
+          final now = DateTime.now();
+          final months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+          await http.post(
+            Uri.parse('$baseUrl/api/auth/register'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'emailOrPhone': ownerPhone,
+              'password': '',
+              'name': _nameController.text.trim(),
+              'email': _emailController.text.trim(),
+              'role': '3',
+              'status': 'Active',
+              'joinDate': '${now.day} ${months[now.month - 1]} ${now.year}',
+            }),
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('Owner register/update error: $e');
+    }
 
     Navigator.pop(context, resortBody);
   }
@@ -425,7 +484,9 @@ class _AddResortScreenState extends State<AddResortScreen> {
                     const SizedBox(height: 16),
                     _buildSectionHeader('Contact Information'),
                     const SizedBox(height: 12),
-                    _buildFormField(_contactController, 'Contact Number', Icons.phone_outlined, isNumber: true),
+                    _buildFormField(_ownerPhoneController, 'Owner Phone Number', Icons.person_outline, isNumber: true),
+                    const SizedBox(height: 12),
+                    _buildFormField(_contactController, 'Resort Contact Number', Icons.phone_outlined, isNumber: true),
                     const SizedBox(height: 12),
                     _buildFormField(_emailController, 'Email Address', Icons.email_outlined),
 
@@ -696,6 +757,9 @@ class _AddResortScreenState extends State<AddResortScreen> {
       validator: (val) {
         if (label.contains('Name') && (val == null || val.trim().isEmpty)) {
           return 'Please enter a valid resort name';
+        }
+        if (label.contains('Owner Phone') && (val == null || val.trim().length != 10)) {
+          return 'Enter a valid 10-digit phone number';
         }
         if (label.contains('Price') && (val == null || double.tryParse(val) == null)) {
           return 'Please enter a valid price';
