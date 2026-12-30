@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import '../api_configue.dart';
 import '../services/auth_service.dart';
+import '../services/razorpay_checkout_service.dart';
 import '../widgets/qr_code_widget.dart';
 import '../widgets/resort_image_widget.dart';
 import 'main_screen.dart';
@@ -69,14 +70,33 @@ class _BookingScreenState extends State<BookingScreen> {
   String _generatedBookingId = '';
 
   String _loggedInUserName = 'Guest User';
+  String _loggedInUserEmail = '';
+  String _loggedInUserPhone = '';
+
+  final RazorpayCheckoutService _razorpayService = RazorpayCheckoutService();
+  String _razorpayKeyId = '';
+  bool _isRazorpayTestMode = true;
+  bool _isRazorpayConfigured = false;
+  bool _isLoadingPaymentConfig = true;
 
   @override
   void initState() {
     super.initState();
     _loadUserSession();
+    _loadPaymentConfig();
   }
 
   Future<void> _loadUserSession() async {
+    final session = await AuthService.getSession();
+    if (session != null && mounted) {
+      setState(() {
+        final name = session['name'] ?? '';
+        if (name.isNotEmpty) _loggedInUserName = name;
+        _loggedInUserEmail = session['email'] ?? '';
+        _loggedInUserPhone = session['phone'] ?? '';
+      });
+      return;
+    }
     final name = await AuthService.getSavedName();
     if (name.isNotEmpty && mounted) {
       setState(() {
@@ -85,8 +105,37 @@ class _BookingScreenState extends State<BookingScreen> {
     }
   }
 
+  Future<void> _loadPaymentConfig() async {
+    try {
+      final response = await http
+          .get(Uri.parse('${ApiConfigue.baseUrl}/api/payments/config'))
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (mounted) {
+          setState(() {
+            _razorpayKeyId = (data['keyId'] ?? '').toString().trim();
+            _isRazorpayTestMode = data['testMode'] == true;
+            _isRazorpayConfigured = data['configured'] == true && _razorpayKeyId.isNotEmpty;
+            _isLoadingPaymentConfig = false;
+          });
+        }
+        return;
+      }
+    } catch (e) {
+      debugPrint('Could not load Razorpay config from backend: $e');
+    }
+    if (mounted) {
+      setState(() {
+        _isRazorpayConfigured = false;
+        _isLoadingPaymentConfig = false;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _razorpayService.dispose();
     _couponController.dispose();
     _upiIdController.dispose();
     _cardNumberController.dispose();
@@ -159,37 +208,11 @@ class _BookingScreenState extends State<BookingScreen> {
     });
   }
 
-  void _autoFillTestCredentials() {
-    setState(() {
-      if (_selectedPaymentMethod == 'UPI') {
-        _upiIdController.text = 'sandbox.test@upi';
-        _selectedSubPayment = 'Google Pay';
-      } else if (_selectedPaymentMethod == 'Card') {
-        _cardNumberController.text = '4111 2222 3333 4444';
-        _cardExpiryController.text = '12/28';
-        _cardCvvController.text = '123';
-        _cardHolderController.text = 'TEST DEMO USER';
-      } else if (_selectedPaymentMethod == 'Net Banking') {
-        _selectedSubPayment = 'HDFC Bank';
-      } else {
-        _selectedSubPayment = 'Paytm Wallet';
-      }
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('⚡ Free Sandbox Test Key & Credentials Auto-Filled!'),
-        backgroundColor: Color(0xFF2563EB),
-        duration: Duration(seconds: 2),
-      ),
-    );
-  }
-
   double get _taxableAmount => math.max(0.0, _rawSubtotal - _discountAmount);
   double get _gstTaxAmount => _taxableAmount * 0.18; // 18% GST
   double get _finalTotalAmount => _taxableAmount + _gstTaxAmount;
 
-  // --- Step 7: Complete Payment & Submit Booking ---
+  // --- Step 7: Create Razorpay Order via Backend, Open Test Checkout, Verify Signature & Confirm ---
   Future<void> _processPaymentAndConfirm() async {
     if (_totalVisitors <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -201,24 +224,32 @@ class _BookingScreenState extends State<BookingScreen> {
       return;
     }
 
+    if (_finalTotalAmount < 1.0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Minimum payable amount is ₹1.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
     setState(() => _isProcessingPayment = true);
 
-    // Simulate 2-second payment processing & security check
-    await Future.delayed(const Duration(milliseconds: 1800));
-
     final resortName = (widget.resortData['name'] ?? 'Water Park').toString();
-    final String formattedDate = "${_visitDate.year}-${_visitDate.month.toString().padLeft(2, '0')}-${_visitDate.day.toString().padLeft(2, '0')}";
-    final String generatedId = "AQ-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
+    final String formattedDate =
+        "${_visitDate.year}-${_visitDate.month.toString().padLeft(2, '0')}-${_visitDate.day.toString().padLeft(2, '0')}";
+    final String generatedId =
+        "AQ-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
 
-    // Build itemized extra services list
     final List<String> extraServicesList = [];
     if (_lockerCount > 0) extraServicesList.add('Locker (x$_lockerCount)');
     if (_costumeCount > 0) extraServicesList.add('Costume (x$_costumeCount)');
     if (_foodComboCount > 0) extraServicesList.add('Food Combo (x$_foodComboCount)');
     if (_parkingCount > 0) extraServicesList.add('Parking (x$_parkingCount)');
     if (_vipEntryCount > 0) extraServicesList.add('VIP Entry (x$_vipEntryCount)');
-
-    final String serviceOptionsStr = extraServicesList.join(', ');
+    final String serviceOptionsStr =
+        extraServicesList.isNotEmpty ? extraServicesList.join(', ') : 'Standard Entry';
 
     final Map<String, dynamic> bookingPayload = {
       'resortName': resortName,
@@ -230,45 +261,184 @@ class _BookingScreenState extends State<BookingScreen> {
       'peopleCount': _totalVisitors,
       'roomsCount': 0,
       'lockersCount': _lockerCount,
-      'serviceOptions': serviceOptionsStr.isNotEmpty ? serviceOptionsStr : 'Standard Entry',
+      'serviceOptions': serviceOptionsStr,
     };
 
-    // Post to Spring Boot Backend /api/bookings
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConfigue.baseUrl}/api/bookings'),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode(bookingPayload),
-      ).timeout(const Duration(seconds: 5));
+      // 1. Ask Spring Boot backend to create Razorpay order using application.properties keys
+      final orderResponse = await http
+          .post(
+            Uri.parse('${ApiConfigue.baseUrl}/api/payments/create-order'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({
+              'amount': _finalTotalAmount,
+              'currency': 'INR',
+              'receipt': generatedId,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final resData = json.decode(response.body);
-        if (resData['id'] != null) {
-          bookingPayload['id'] = resData['id'];
-        }
+      if (orderResponse.statusCode != 200) {
+        String errMsg = 'Failed to initialize Razorpay order (${orderResponse.statusCode}).';
+        try {
+          final errJson = json.decode(orderResponse.body);
+          if (errJson['error'] != null) {
+            errMsg = errJson['error'].toString();
+          }
+        } catch (_) {}
+        if (!mounted) return;
+        setState(() => _isProcessingPayment = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errMsg), backgroundColor: Colors.red),
+        );
+        return;
       }
+
+      final orderData = json.decode(orderResponse.body);
+      final String keyId = (orderData['keyId'] ?? '').toString().trim();
+      final String orderId = (orderData['orderId'] ?? '').toString().trim();
+      final int amountPaise = (orderData['amount'] is num)
+          ? (orderData['amount'] as num).toInt()
+          : (_finalTotalAmount * 100).round();
+      final String currency = (orderData['currency'] ?? 'INR').toString();
+
+      if (keyId.isEmpty || orderId.isEmpty) {
+        if (!mounted) return;
+        setState(() => _isProcessingPayment = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Invalid Razorpay order response from backend.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      if (mounted) {
+        setState(() {
+          _razorpayKeyId = keyId;
+          _isRazorpayTestMode = orderData['testMode'] == true;
+          _isRazorpayConfigured = true;
+        });
+      }
+
+      // 2. Open Razorpay Checkout (Test Mode)
+      _razorpayService.openCheckout(
+        keyId: keyId,
+        orderId: orderId,
+        amountPaise: amountPaise,
+        currency: currency,
+        resortName: resortName,
+        description: '$_totalVisitors Visitor(s) • $formattedDate',
+        customerName: _loggedInUserName,
+        customerEmail: _loggedInUserEmail,
+        customerContact: _loggedInUserPhone,
+        onSuccess: (RazorpaySuccessResult result) async {
+          await _verifyAndConfirmBooking(
+            orderId: result.orderId,
+            paymentId: result.paymentId,
+            signature: result.signature,
+            generatedId: generatedId,
+            formattedDate: formattedDate,
+            resortName: resortName,
+            bookingPayload: bookingPayload,
+          );
+        },
+        onFailure: (String message) {
+          if (!mounted) return;
+          setState(() => _isProcessingPayment = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(message),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        },
+      );
     } catch (e) {
-      debugPrint('Note: Posted locally fallback for backend: $e');
+      if (!mounted) return;
+      setState(() => _isProcessingPayment = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Payment server error: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
+  }
 
-    if (!mounted) return;
+  Future<void> _verifyAndConfirmBooking({
+    required String orderId,
+    required String paymentId,
+    required String signature,
+    required String generatedId,
+    required String formattedDate,
+    required String resortName,
+    required Map<String, dynamic> bookingPayload,
+  }) async {
+    try {
+      final verifyRes = await http
+          .post(
+            Uri.parse('${ApiConfigue.baseUrl}/api/payments/verify'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({
+              'razorpayOrderId': orderId,
+              'razorpayPaymentId': paymentId,
+              'razorpaySignature': signature,
+              'booking': bookingPayload,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
 
-    setState(() {
-      _isProcessingPayment = false;
-      _isBookingConfirmed = true;
-      _generatedBookingId = generatedId;
-      _confirmedBookingPayload = {
-        ...bookingPayload,
-        'adultCount': _adultCount,
-        'childCount': _childCount,
-        'seniorCount': _seniorCount,
-        'subtotal': _rawSubtotal,
-        'discount': _discountAmount,
-        'gst': _gstTaxAmount,
-        'paymentMethod': '$_selectedPaymentMethod ($_selectedSubPayment)',
-        'qrData': '$generatedId|$resortName|$formattedDate|$_totalVisitors Visitors|₹${_finalTotalAmount.toStringAsFixed(0)}',
-      };
-    });
+      final verifyData = json.decode(verifyRes.body);
+      if (verifyRes.statusCode != 200 || verifyData['verified'] != true) {
+        if (!mounted) return;
+        setState(() => _isProcessingPayment = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(verifyData['error']?.toString() ?? 'Payment verification failed.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      if (verifyData['booking'] is Map && verifyData['booking']['id'] != null) {
+        bookingPayload['id'] = verifyData['booking']['id'];
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isProcessingPayment = false;
+        _isBookingConfirmed = true;
+        _generatedBookingId = generatedId;
+        _confirmedBookingPayload = {
+          ...bookingPayload,
+          'adultCount': _adultCount,
+          'childCount': _childCount,
+          'seniorCount': _seniorCount,
+          'subtotal': _rawSubtotal,
+          'discount': _discountAmount,
+          'gst': _gstTaxAmount,
+          'paymentMethod': _isRazorpayTestMode
+              ? 'Razorpay (Test Mode)'
+              : 'Razorpay',
+          'paymentId': paymentId,
+          'orderId': orderId,
+          'qrData':
+              '$generatedId|$resortName|$formattedDate|$_totalVisitors Visitors|₹${_finalTotalAmount.toStringAsFixed(0)}|$paymentId',
+        };
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isProcessingPayment = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Verification failed: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   @override
@@ -763,14 +933,20 @@ class _BookingScreenState extends State<BookingScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // FREE TEST KEY SANDBOX BANNER
+          // RAZORPAY BACKEND CONFIG BANNER
           Container(
             padding: const EdgeInsets.all(12),
             margin: const EdgeInsets.only(bottom: 14),
             decoration: BoxDecoration(
-              color: const Color(0xFFEFF6FF),
+              color: _isRazorpayConfigured
+                  ? const Color(0xFFEFF6FF)
+                  : const Color(0xFFFFF7ED),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFBFDBFE)),
+              border: Border.all(
+                color: _isRazorpayConfigured
+                    ? const Color(0xFFBFDBFE)
+                    : const Color(0xFFFED7AA),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -778,57 +954,82 @@ class _BookingScreenState extends State<BookingScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.science_rounded, color: Color(0xFF2563EB), size: 18),
-                        const SizedBox(width: 6),
-                        Text(
-                          'FREE TEST GATEWAY KEY',
-                          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: const Color(0xFF1E40AF)),
-                        ),
-                      ],
+                    Flexible(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.verified_user_rounded,
+                            color: _isRazorpayConfigured
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xFFEA580C),
+                            size: 18,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'RAZORPAY CHECKOUT',
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: _isRazorpayConfigured
+                                    ? const Color(0xFF1E40AF)
+                                    : const Color(0xFF9A3412),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFDBEAFE),
+                        color: _isRazorpayConfigured
+                            ? const Color(0xFFDBEAFE)
+                            : const Color(0xFFFFEDD5),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        'SANDBOX ENABLED',
-                        style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.bold, color: const Color(0xFF1E40AF)),
+                        _isLoadingPaymentConfig
+                            ? 'LOADING...'
+                            : (_isRazorpayConfigured
+                                ? (_isRazorpayTestMode ? 'TEST MODE' : 'LIVE MODE')
+                                : 'NOT CONNECTED'),
+                        style: GoogleFonts.inter(
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                          color: _isRazorpayConfigured
+                              ? const Color(0xFF1E40AF)
+                              : const Color(0xFF9A3412),
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Key ID: rzp_test_free_aqua2026',
-                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF1E3A8A)),
-                ),
-                const SizedBox(height: 8),
-                InkWell(
-                  onTap: _autoFillTestCredentials,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF2563EB),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.flash_on_rounded, color: Colors.white, size: 14),
-                        const SizedBox(width: 4),
-                        Text(
-                          '⚡ Auto-Fill Free Test Credentials',
-                          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-                        ),
-                      ],
-                    ),
+                  _isLoadingPaymentConfig
+                      ? 'Fetching Razorpay key from backend...'
+                      : (_isRazorpayConfigured
+                          ? 'Key ID: $_razorpayKeyId (loaded from backend)'
+                          : 'Backend payment server unreachable or Razorpay key missing. Restart Spring Boot backend.'),
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: _isRazorpayConfigured
+                        ? const Color(0xFF1E3A8A)
+                        : const Color(0xFF9A3412),
                   ),
                 ),
+                if (_isRazorpayConfigured && _isRazorpayTestMode) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Click "Pay & Confirm" to open Razorpay Test Checkout (UPI, Card, NetBanking, Wallet).',
+                    style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF3B82F6)),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1111,6 +1312,8 @@ class _BookingScreenState extends State<BookingScreen> {
                   _buildSummaryRow('Visitors', '$_totalVisitors Person(s) (${payload['adultCount']} Adult, ${payload['childCount']} Child)'),
                   _buildSummaryRow('Services', payload['serviceOptions']),
                   _buildSummaryRow('Payment Method', payload['paymentMethod']),
+                  if (payload['paymentId'] != null)
+                    _buildSummaryRow('Payment ID', payload['paymentId']),
                   _buildSummaryRow('Total Paid', '₹${_finalTotalAmount.toStringAsFixed(0)}', isDiscount: false),
                 ],
               ),

@@ -851,19 +851,24 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Resorts in $locationLabel',
-                    style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: const Color(0xFF173B3A)),
-                  ),
-                  Text(
-                    '${list.length} resort${list.length == 1 ? '' : 's'} found',
-                    style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF6F8D8B)),
-                  ),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Resorts in $locationLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: const Color(0xFF173B3A)),
+                    ),
+                    Text(
+                      '${list.length} resort${list.length == 1 ? '' : 's'} found',
+                      style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF6F8D8B)),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Row(
                 children: [
                   Text(
@@ -987,9 +992,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             children: [
                               Icon(Icons.location_on_outlined, size: 12, color: Colors.grey.shade400),
                               const SizedBox(width: 2),
-                              Text(
-                                resort['location'] ?? 'Location',
-                                style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF6F8D8B)),
+                              Expanded(
+                                child: Text(
+                                  resort['location'] ?? 'Location',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF6F8D8B)),
+                                ),
                               ),
                             ],
                           ),

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import '../../file_server_config.dart';
+import '../../widgets/resort_image_widget.dart';
 
 class OwnerResortImagesView extends StatefulWidget {
   final List<Map<String, dynamic>> resorts;
@@ -108,19 +109,9 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
     return 'default';
   }
 
-  /// Resolves any relative or full image path to a valid network URL
+  /// Resolves any relative or full image path to a valid encoded network URL
   String _resolveImageUrl(String? url) {
-    if (url == null || url.trim().isEmpty) {
-      return '';
-    }
-    final trimmed = url.trim();
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-      return trimmed;
-    }
-    if (trimmed.startsWith('/')) {
-      return '${FileServerConfig.fileServerUrl}$trimmed';
-    }
-    return '${FileServerConfig.fileServerUrl}/$trimmed';
+    return ResortImageHelper.resolveUrl(url);
   }
 
   /// Fetch all resort folders inside E:\uploadfile\resortimage\
@@ -351,6 +342,9 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
       );
       await http.delete(deleteUri).timeout(const Duration(seconds: 4));
     } catch (_) {}
+
+    ResortImageHelper.invalidateCache(folder);
+    ResortImageHelper.invalidateCache(resortId);
 
     setState(() {
       _images.removeWhere((img) => img['id'] == targetImage['id'] || (img['fileName'] == fileName && img['folderIdentifier'] == folder));
@@ -599,6 +593,12 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
               finalImageUrl = '/resortimage/$selectedFolder/$uploadedFileName';
             }
 
+            final currentResortIndex = _getCurrentResortIndex();
+            final currentResort = _getCurrentResort();
+            final hasNoCoverYet = currentResort == null ||
+                (currentResort['imageUrl'] ?? '').toString().trim().isEmpty;
+            final shouldSetCover = _images.isEmpty || hasNoCoverYet;
+
             final newImageItem = {
               'id': 'fs_${selectedFolder}_$uploadedFileName',
               'resortId': selectedResortId,
@@ -609,14 +609,25 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
               'category': 'Resort Photo',
               'url': finalImageUrl,
               'bytes': finalBytes,
-              'isCover': _images.isEmpty,
+              'isCover': shouldSetCover,
               'createdAt': 'Just now',
               'source': 'fileServer',
             };
 
+            ResortImageHelper.invalidateCache(selectedFolder);
+            ResortImageHelper.invalidateCache(selectedResortName);
+            ResortImageHelper.invalidateCache(selectedResortId);
+
             setState(() {
               _images.insert(0, newImageItem);
             });
+
+            // Persist the first uploaded photo as the resort's cover imageUrl in backend DB
+            if (shouldSetCover && currentResortIndex != -1 && currentResort != null) {
+              final updatedResort = Map<String, dynamic>.from(currentResort);
+              updatedResort['imageUrl'] = finalImageUrl;
+              widget.onResortUpdated(currentResortIndex, updatedResort);
+            }
 
             if (navigator.canPop()) {
               navigator.pop();
@@ -1506,12 +1517,31 @@ class _OwnerResortImagesViewState extends State<OwnerResortImagesView> {
                       : Image.network(
                           fullUrl,
                           fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) => Container(
-                            color: Colors.grey.shade200,
-                            child: const Center(
-                              child: Icon(Icons.broken_image_outlined, color: Colors.grey, size: 36),
-                            ),
-                          ),
+                          loadingBuilder: (context, child, loadingProgress) {
+                            if (loadingProgress == null) return child;
+                            return Container(
+                              color: const Color(0xFFF0F4F2),
+                              child: const Center(
+                                child: SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xFF006E65),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                          errorBuilder: (context, error, stackTrace) {
+                            debugPrint('Owner image load failed: $fullUrl -> $error');
+                            return Container(
+                              color: Colors.grey.shade200,
+                              child: const Center(
+                                child: Icon(Icons.broken_image_outlined, color: Colors.grey, size: 36),
+                              ),
+                            );
+                          },
                         ),
                 ),
 

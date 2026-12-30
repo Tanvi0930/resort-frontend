@@ -236,7 +236,14 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
       children: [
         Icon(icon, size: 14, color: Colors.grey.shade600),
         const SizedBox(width: 4),
-        Text(text, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+        ),
       ],
     );
   }
@@ -253,9 +260,13 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
         children: [
           Icon(icon, size: 12, color: const Color(0xFF3E7C59)),
           const SizedBox(width: 4),
-          Text(
-            text,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF3E7C59)),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF3E7C59)),
+            ),
           ),
         ],
       ),
@@ -328,18 +339,23 @@ class _OwnerResortDetailsViewState extends State<OwnerResortDetailsView> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        childPrice > 0 ? 'Adult: ₹$adultPrice | Child: ₹$childPrice' : '₹$adultPrice / pax',
-                        style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          childPrice > 0 ? 'Adult: ₹$adultPrice | Child: ₹$childPrice' : '₹$adultPrice / pax',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black87),
+                        ),
                       ),
                     ),
                   ],

@@ -116,9 +116,9 @@ class _UserResortDetailsScreenState extends State<UserResortDetailsScreen> {
                           children: [
                             Row(
                               children: [
-                                if (category.isNotEmpty) ...
-                                  [
-                                    Container(
+                                if (category.isNotEmpty) ...[
+                                  Flexible(
+                                    child: Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       decoration: BoxDecoration(
                                         color: const Color(0xFFE8F4FD),
@@ -127,6 +127,8 @@ class _UserResortDetailsScreenState extends State<UserResortDetailsScreen> {
                                       ),
                                       child: Text(
                                         category,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           color: const Color(0xFF1565C0),
                                           fontSize: 12 * s,
@@ -134,8 +136,9 @@ class _UserResortDetailsScreenState extends State<UserResortDetailsScreen> {
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                  ],
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
                                 const Icon(Icons.star, color: Colors.amber, size: 16),
                                 const SizedBox(width: 4),
                                 Flexible(

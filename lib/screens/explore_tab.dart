@@ -238,18 +238,23 @@ class _ExploreTabState extends State<ExploreTab> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          RichText(
-            text: TextSpan(
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
-              children: [
-                const TextSpan(text: 'Showing all '),
-                TextSpan(text: 'coastal', style: TextStyle(color: Colors.blue.shade700, fontWeight: FontWeight.w600)),
-                const TextSpan(text: ' & '),
-                TextSpan(text: 'hill', style: TextStyle(color: Colors.blue.shade700, fontWeight: FontWeight.w600)),
-                const TextSpan(text: ' stays'),
-              ],
+          Flexible(
+            child: RichText(
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              text: TextSpan(
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
+                children: [
+                  const TextSpan(text: 'Showing all '),
+                  TextSpan(text: 'coastal', style: TextStyle(color: Colors.blue.shade700, fontWeight: FontWeight.w600)),
+                  const TextSpan(text: ' & '),
+                  TextSpan(text: 'hill', style: TextStyle(color: Colors.blue.shade700, fontWeight: FontWeight.w600)),
+                  const TextSpan(text: ' stays'),
+                ],
+              ),
             ),
           ),
+          const SizedBox(width: 8),
           Text('${_filteredResorts.length} nearby', style: const TextStyle(fontSize: 12, color: Colors.grey)),
         ],
       ),
@@ -316,27 +321,28 @@ class _ExploreTabState extends State<ExploreTab> {
                   const SizedBox(height: 2),
                   Text('$distStr · $location', style: const TextStyle(fontSize: 11, color: Colors.grey), maxLines: 1, overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 4),
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 4,
+                    runSpacing: 2,
                     children: [
                       Text('₹${adultPrice.toInt()} / adult', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0D6E5A))),
-                      const Text(' · ', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                      const Text('·', style: TextStyle(color: Colors.grey, fontSize: 12)),
                       Text('₹${childPrice.toInt()} / child', style: const TextStyle(fontSize: 12, color: Colors.grey)),
                     ],
                   ),
                   const SizedBox(height: 6),
                   // Tags row
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
                     children: [
                       if (discount != null && discount.isNotEmpty)
                         _tag(discount, const Color(0xFFFFEEEE), const Color(0xFFE53935)),
-                      if (hasFreeLockers) ...[
-                        if (discount != null && discount.isNotEmpty) const SizedBox(width: 6),
+                      if (hasFreeLockers)
                         _tag('Free Lockers', const Color(0xFFE8F5E9), const Color(0xFF2E7D32)),
-                      ],
-                      if (resort['kidsFree'] == true) ...[
-                        const SizedBox(width: 6),
+                      if (resort['kidsFree'] == true)
                         _tag('Kids Free', const Color(0xFFE3F2FD), const Color(0xFF1565C0)),
-                      ],
                     ],
                   ),
                 ],
