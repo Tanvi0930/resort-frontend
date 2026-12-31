@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'api_configue.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_screen.dart';
 import 'screens/admin/admin_panel_screen.dart';
@@ -42,7 +43,7 @@ class _SplashRouterState extends State<SplashRouter> {
   }
 
   Future<void> _route() async {
-    final session = await AuthService.getSession();
+    final session = await AuthService.validateSessionWithServer(ApiConfigue.baseUrl);
     if (!mounted) return;
     if (session == null) {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));

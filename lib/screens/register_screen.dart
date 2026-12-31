@@ -101,22 +101,34 @@ class _RegisterScreenState extends State<RegisterScreen> {
         );
         if (loginRes.statusCode == 200 && mounted) {
           final body = jsonDecode(loginRes.body);
+          final String token = (body['token'] ?? '').toString().trim();
+          if (token.isEmpty) {
+            AppToast.show(context, 'Server did not return a valid session token.', type: ToastType.error);
+            return;
+          }
+          final String userName = (body['name'] ?? '').toString();
+          final String userEmail = (body['email'] ?? '').toString();
+          final String role = (body['role'] ?? '1').toString();
+          final int? expiresAtMs = body['expiresAt'] is num
+              ? (body['expiresAt'] as num).toInt()
+              : int.tryParse(body['expiresAt']?.toString() ?? '');
           await AuthService.saveSession(
-            token:  body['token'] ?? '',
+            token: token,
             userId: body['userId'].toString(),
-            name:   body['name'] ?? 'User',
-            phone:  phone,
-            email:  body['email'] ?? 'Not Provided',
-            role:   body['role']?.toString() ?? '1',
+            name: userName,
+            phone: phone,
+            email: userEmail,
+            role: role,
+            expiresAtMs: expiresAtMs,
           );
           if (!mounted) return;
           Navigator.pushReplacement(context, MaterialPageRoute(
             builder: (_) => MainScreen(
               userId: body['userId'].toString(),
-              userName: body['name'] ?? 'User',
+              userName: userName,
               userPhone: phone,
-              userEmail: body['email'] ?? 'Not Provided',
-              userRole: body['role']?.toString() ?? '1',
+              userEmail: userEmail,
+              userRole: role,
             ),
           ));
         }

@@ -1,26 +1,47 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
 import '../api_configue.dart';
 import '../utils/favorites_manager.dart';
 import '../widgets/resort_image_widget.dart';
 import 'user_resort_details_screen.dart';
 
+class _WishlistTokens {
+  static const Color primary = Color(0xFF005F57);
+  static const Color goldCta = Color(0xFFD0A45A);
+  static const Color onGoldCta = Color(0xFF281900);
+  static const Color starColor = Color(0xFF7B5815);
+  static const Color error = Color(0xFFBA1A1A);
+  static const Color surface = Color(0xFFF7FAFA);
+  static const Color surfaceLowest = Color(0xFFFFFFFF);
+  static const Color surfaceContainer = Color(0xFFEBEEEE);
+  static const Color onSurface = Color(0xFF181C1D);
+  static const Color onSurfaceVariant = Color(0xFF3E4947);
+  static const Color outlineVariant = Color(0xFFBDC9C6);
+}
+
 class WishlistTab extends StatefulWidget {
   final String userName;
+  final VoidCallback? onBack;
+  final VoidCallback? onExplore;
+  final VoidCallback? onFavoritesChanged;
 
-  const WishlistTab({super.key, required this.userName});
+  const WishlistTab({
+    super.key,
+    required this.userName,
+    this.onBack,
+    this.onExplore,
+    this.onFavoritesChanged,
+  });
 
   @override
   State<WishlistTab> createState() => _WishlistTabState();
 }
 
 class _WishlistTabState extends State<WishlistTab> {
-  List<dynamic> _wishlistedResorts = [];
-  List<dynamic> _filteredWishlist = [];
+  List<Map<String, dynamic>> _wishlistedResorts = [];
   bool _isLoading = true;
-  final String _selectedCategory = 'All';
 
   @override
   void initState() {
@@ -37,35 +58,25 @@ class _WishlistTabState extends State<WishlistTab> {
       }
 
       final favorites = await FavoritesManager.getFavorites();
+      final wishlisted = fetchedResorts
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((resort) => favorites.contains((resort['name'] ?? '').toString()))
+          .toList();
 
-      final wishlisted = fetchedResorts.where((resort) {
-        return favorites.contains(resort['name']?.toString() ?? '');
-      }).toList();
-
-      if (mounted) {
-        setState(() {
-          _wishlistedResorts = wishlisted;
-          _applyCategoryFilter();
-          _isLoading = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _wishlistedResorts = wishlisted;
+        _isLoading = false;
+      });
+      widget.onFavoritesChanged?.call();
     } catch (e) {
       debugPrint('Error loading wishlist: $e');
-      if (mounted) {
-        setState(() {
-          _wishlistedResorts = [];
-          _applyCategoryFilter();
-          _isLoading = false;
-        });
-      }
-    }
-  }
-
-  void _applyCategoryFilter() {
-    if (_selectedCategory == 'All') {
-      _filteredWishlist = List.from(_wishlistedResorts);
-    } else {
-      _filteredWishlist = _wishlistedResorts.where((r) => r['category'] == _selectedCategory).toList();
+      if (!mounted) return;
+      setState(() {
+        _wishlistedResorts = [];
+        _isLoading = false;
+      });
     }
   }
 
@@ -73,9 +84,9 @@ class _WishlistTabState extends State<WishlistTab> {
     await FavoritesManager.toggleFavorite(resortName);
     if (!mounted) return;
     setState(() {
-      _wishlistedResorts.removeWhere((r) => r['name'] == resortName);
-      _applyCategoryFilter();
+      _wishlistedResorts.removeWhere((r) => (r['name'] ?? '').toString() == resortName);
     });
+    widget.onFavoritesChanged?.call();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Removed "$resortName" from Wishlist'),
@@ -84,175 +95,258 @@ class _WishlistTabState extends State<WishlistTab> {
     );
   }
 
+  String _formatPrice(dynamic rawPrice) {
+    final value = rawPrice is num
+        ? rawPrice.round()
+        : (double.tryParse(rawPrice?.toString() ?? '')?.round() ?? 0);
+    return value.toString().replaceAllMapped(
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+          (Match m) => '${m[1]},',
+        );
+  }
+
+  String _buildSubtitle(Map<String, dynamic> resort) {
+    final parts = <String>[];
+    final breakfast = resort['breakfast'] == true;
+    final snacks = resort['breaksnacks'] == true;
+    final veg = resort['veg'] == true;
+    final nonVeg = resort['nonVeg'] == true;
+    final category = (resort['category'] ?? '').toString().trim();
+    final rooms = resort['rooms'];
+
+    if (breakfast && snacks) {
+      parts.add('Breakfast & snacks');
+    } else if (breakfast) {
+      parts.add('Breakfast included');
+    } else if (snacks) {
+      parts.add('Snacks included');
+    } else if (veg && nonVeg) {
+      parts.add('Veg & Non-Veg dining');
+    } else if (veg) {
+      parts.add('Pure Veg dining');
+    }
+
+    if (category.isNotEmpty) {
+      parts.add(category);
+    } else if (rooms is num && rooms > 0) {
+      parts.add('${rooms.toInt()} rooms');
+    }
+
+    if (parts.isEmpty) {
+      final loc = (resort['location'] ?? '').toString().trim();
+      return loc.isNotEmpty ? loc : 'Verified property';
+    }
+    return parts.join(' • ');
+  }
+
+  String _badgeLabel(Map<String, dynamic> resort) {
+    final loc = (resort['location'] ?? '').toString().trim();
+    if (loc.isEmpty) return 'Verified';
+    final city = loc.split(',').first.trim();
+    return city.isNotEmpty ? 'Verified • $city' : 'Verified';
+  }
+
+  void _showNotificationsSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: _WishlistTokens.surfaceLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _WishlistTokens.outlineVariant,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Notifications',
+              style: GoogleFonts.redHatDisplay(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: _WishlistTokens.onSurface,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: Text(
+                  'No new notifications yet.',
+                  style: GoogleFonts.commissioner(
+                    fontSize: 13.5,
+                    color: _WishlistTokens.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final count = _wishlistedResorts.length;
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FAFA),
+      backgroundColor: _WishlistTokens.surface,
       body: Column(
         children: [
-          // 1. Unified White Header
-          _buildHeader(),
-
-          // 2. Wishlist Items Content
+          _buildStickyHeader(),
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: Color(0xFF0F9D94)))
-                : _filteredWishlist.isEmpty
-                    ? _buildEmptyState()
-                    : RefreshIndicator(
-                        onRefresh: _fetchData,
-                        color: const Color(0xFF0F9D94),
-                        child: ListView(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                          children: [
-                            ..._filteredWishlist.map((resort) => _buildCustomWishlistCard(resort)),
-                            const SizedBox(height: 12),
-                            _buildCompareResortsButton(),
-                          ],
-                        ),
+                ? const Center(
+                    child: CircularProgressIndicator(color: _WishlistTokens.primary),
+                  )
+                : RefreshIndicator(
+                    onRefresh: _fetchData,
+                    color: _WishlistTokens.primary,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Saved Wishlist',
+                            style: GoogleFonts.redHatDisplay(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: _WishlistTokens.onSurface,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$count verified resort${count == 1 ? '' : 's'} saved',
+                            style: GoogleFonts.commissioner(
+                              fontSize: 13,
+                              color: _WishlistTokens.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          if (_wishlistedResorts.isEmpty)
+                            _buildEmptyState()
+                          else
+                            ListView.separated(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: _wishlistedResorts.length,
+                              separatorBuilder: (_, _) => const SizedBox(height: 16),
+                              itemBuilder: (context, index) =>
+                                  _buildSavedResortCard(_wishlistedResorts[index]),
+                            ),
+                        ],
                       ),
+                    ),
+                  ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildStickyHeader() {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(20),
-          bottomRight: Radius.circular(20),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F9D94).withValues(alpha: 0.08),
-            blurRadius: 15,
-            offset: const Offset(0, 4),
+        color: _WishlistTokens.surfaceLowest,
+        border: Border(
+          bottom: BorderSide(
+            color: _WishlistTokens.outlineVariant.withValues(alpha: 0.5),
           ),
-        ],
+        ),
       ),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
+              Material(
+                color: _WishlistTokens.surfaceLowest,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  onTap: () {
+                    if (widget.onBack != null) {
+                      widget.onBack!();
+                    } else if (Navigator.canPop(context)) {
+                      Navigator.pop(context);
+                    }
+                  },
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF0F9D94), Color(0xFF0A7B74)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
                       shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF0F9D94).withValues(alpha: 0.25),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
+                      border: Border.all(color: _WishlistTokens.outlineVariant),
                     ),
-                    child: Center(
-                      child: Text(
-                        widget.userName.isNotEmpty ? widget.userName[0].toUpperCase() : 'U',
-                        style: GoogleFonts.inter(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                        ),
-                      ),
+                    child: const Icon(
+                      Icons.arrow_back_rounded,
+                      size: 20,
+                      color: _WishlistTokens.onSurface,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.userName,
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF64748B),
-                        ),
-                      ),
-                      Text(
-                        'My Wishlist',
-                        style: GoogleFonts.inter(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF0F172A),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
-              Row(
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Wishlist',
+                  style: GoogleFonts.redHatDisplay(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: _WishlistTokens.onSurface,
+                  ),
+                ),
+              ),
+              Stack(
                 children: [
-                  // Wishlist Count Pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE6F4F1),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.favorite, color: Color(0xFF0F9D94), size: 14),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${_wishlistedResorts.length}',
-                          style: GoogleFonts.inter(
-                            color: const Color(0xFF0F9D94),
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
+                  Material(
+                    color: _WishlistTokens.surfaceLowest,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      onTap: _showNotificationsSheet,
+                      customBorder: const CircleBorder(),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: _WishlistTokens.outlineVariant),
                         ),
-                      ],
+                        child: const Icon(
+                          Icons.notifications_none_rounded,
+                          size: 20,
+                          color: _WishlistTokens.onSurface,
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Stack(
-                    children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: IconButton(
-                          padding: EdgeInsets.zero,
-                          icon: const Icon(
-                            Icons.notifications_none_rounded,
-                            color: Color(0xFF334155),
-                            size: 20,
-                          ),
-                          onPressed: () {},
-                        ),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: _WishlistTokens.primary,
+                        shape: BoxShape.circle,
                       ),
-                      Positioned(
-                        right: 2,
-                        top: 2,
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF0F9D94),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),
@@ -263,96 +357,108 @@ class _WishlistTabState extends State<WishlistTab> {
     );
   }
 
+  Widget _buildSavedResortCard(Map<String, dynamic> resort) {
+    final name = (resort['name'] ?? 'Resort').toString();
+    final rating = (resort['rating'] is num)
+        ? (resort['rating'] as num).toDouble()
+        : (double.tryParse(resort['rating']?.toString() ?? '') ?? 0.0);
+    final price = resort['adultPrice'] ?? resort['price'] ?? 0;
 
-
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.favorite_border_rounded, size: 70, color: Colors.grey.shade400),
-          const SizedBox(height: 16),
-          Text(
-            'No Saved Resorts Found',
-            style: GoogleFonts.inter(fontSize: 17, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Explore stay options and tap ❤️ to add resorts to your wishlist.',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.inter(color: Colors.grey.shade600, fontSize: 13),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCustomWishlistCard(dynamic resort) {
-    final name = resort['name']?.toString() ?? 'Resort Stay';
-    final location = resort['location']?.toString() ?? 'Goa, India';
-    final priceNum = (resort['price'] ?? 12000.0) as num;
-    final originalPriceNum = (resort['originalPrice'] ?? (priceNum * 1.25)) as num;
-    final ratingNum = (resort['rating'] ?? 4.8) as num;
-    final ratingCount = resort['ratingCount'] ?? 312;
-    final discountText = resort['discount'] ?? '-20% OFF';
-    final roomsLeftText = resort['roomsLeftText'] ?? 'Only ${resort['rooms'] ?? 3} rooms left!';
-    final imageUrl = resort['imageUrl']?.toString() ?? 'https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?q=80&w=2070';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      height: 148,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return Material(
+      color: _WishlistTokens.surfaceLowest,
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: () {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) => UserResortDetailsScreen(resortData: resort),
+              builder: (_) => UserResortDetailsScreen(resortData: resort),
             ),
           ).then((_) => _fetchData());
         },
-        borderRadius: BorderRadius.circular(20),
-        child: Row(
-          children: [
-            // Left Image with Discount Pill
-            ClipRRect(
-              borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
-              child: SizedBox(
-                width: 125,
-                height: double.infinity,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _WishlistTokens.outlineVariant.withValues(alpha: 0.6),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Card Image
+              SizedBox(
+                height: 176,
+                width: double.infinity,
                 child: Stack(
+                  fit: StackFit.expand,
                   children: [
                     ResortImageWidget(
-                      resort: resort is Map<String, dynamic> ? resort : <String, dynamic>{'name': name, 'imageUrl': imageUrl},
-                      width: 125,
-                      height: double.infinity,
+                      resort: resort,
+                      height: 176,
+                      width: double.infinity,
                       fit: BoxFit.cover,
+                      placeholder: Container(
+                        color: _WishlistTokens.surfaceContainer,
+                        child: const Center(
+                          child: Icon(
+                            Icons.villa_outlined,
+                            size: 42,
+                            color: _WishlistTokens.primary,
+                          ),
+                        ),
+                      ),
                     ),
+                    // Top-left Verified pill
                     Positioned(
-                      bottom: 10,
-                      left: 8,
+                      top: 12,
+                      left: 12,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFF4D4F),
-                          borderRadius: BorderRadius.circular(6),
+                          color: _WishlistTokens.surfaceLowest.withValues(alpha: 0.95),
+                          borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          discountText,
-                          style: GoogleFonts.inter(
-                            color: Colors.white,
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
+                          _badgeLabel(resort),
+                          style: GoogleFonts.commissioner(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _WishlistTokens.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Top-right Remove Heart Button
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: Material(
+                        color: _WishlistTokens.surfaceLowest.withValues(alpha: 0.95),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          onTap: () => _removeFavorite(name),
+                          customBorder: const CircleBorder(),
+                          child: const SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: Icon(
+                              Icons.favorite_rounded,
+                              size: 18,
+                              color: _WishlistTokens.error,
+                            ),
                           ),
                         ),
                       ),
@@ -360,185 +466,129 @@ class _WishlistTabState extends State<WishlistTab> {
                   ],
                 ),
               ),
-            ),
 
-            // Right Content Section
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(12.0),
+              // Card Content
+              Padding(
+                padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // Row 1: Resort Title + Share & Heart Icons
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFF0F172A),
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.redHatDisplay(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: _WishlistTokens.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _buildSubtitle(resort),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.commissioner(
+                                  fontSize: 13,
+                                  color: _WishlistTokens.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            InkWell(
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('Sharing "$name"...')),
-                                );
-                              },
-                              child: const Icon(
-                                Icons.share_outlined,
-                                size: 18,
-                                color: Color(0xFF64748B),
-                              ),
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 17,
+                              color: _WishlistTokens.starColor,
                             ),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              onTap: () => _removeFavorite(name),
-                              child: const Icon(
-                                Icons.favorite,
-                                size: 18,
-                                color: Color(0xFFEF4444),
+                            const SizedBox(width: 3),
+                            Text(
+                              rating > 0 ? rating.toStringAsFixed(1) : 'New',
+                              style: GoogleFonts.commissioner(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: _WishlistTokens.onSurface,
                               ),
                             ),
                           ],
                         ),
                       ],
                     ),
-
-                    // Row 2: Location
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.location_on_outlined,
-                          size: 13,
-                          color: Color(0xFF94A3B8),
-                        ),
-                        const SizedBox(width: 3),
-                        Expanded(
-                          child: Text(
-                            location,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: const Color(0xFF64748B),
-                            ),
-                          ),
-                        ),
-                      ],
+                    const SizedBox(height: 12),
+                    Divider(
+                      height: 1,
+                      color: _WishlistTokens.outlineVariant.withValues(alpha: 0.45),
                     ),
-
-                    // Row 3: Rating
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.star_rounded,
-                          size: 15,
-                          color: Color(0xFFFFB800),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '$ratingNum',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: const Color(0xFF0F172A),
-                          ),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '($ratingCount)',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: const Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    // Row 4: Price & Book Now Button
+                    const SizedBox(height: 10),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Text(
-                              '₹${priceNum.toInt().toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]},')}',
-                              style: GoogleFonts.inter(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xFF0F9D94),
-                              ),
+                        Flexible(
+                          child: RichText(
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            text: TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: '₹${_formatPrice(price)}',
+                                  style: GoogleFonts.commissioner(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: _WishlistTokens.primary,
+                                  ),
+                                ),
+                                TextSpan(
+                                  text: ' / person',
+                                  style: GoogleFonts.commissioner(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w400,
+                                    color: _WishlistTokens.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '₹${originalPriceNum.toInt().toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]},')}',
-                              style: GoogleFonts.inter(
-                                fontSize: 10,
-                                color: const Color(0xFF94A3B8),
-                                decoration: TextDecoration.lineThrough,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         ElevatedButton(
                           onPressed: () {
                             Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (context) => UserResortDetailsScreen(resortData: resort),
+                                builder: (_) =>
+                                    UserResortDetailsScreen(resortData: resort),
                               ),
-                            );
+                            ).then((_) => _fetchData());
                           },
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0F9D94),
-                            foregroundColor: Colors.white,
+                            backgroundColor: _WishlistTokens.goldCta,
+                            foregroundColor: _WishlistTokens.onGoldCta,
                             elevation: 0,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                            minimumSize: const Size(0, 32),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
                           child: Text(
                             'Book Now',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
+                            style: GoogleFonts.commissioner(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    // Row 5: Urgency text
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.local_fire_department,
-                          size: 12,
-                          color: Color(0xFFEF4444),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          roomsLeftText,
-                          style: GoogleFonts.inter(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFFEF4444),
                           ),
                         ),
                       ],
@@ -546,48 +596,80 @@ class _WishlistTabState extends State<WishlistTab> {
                   ],
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildCompareResortsButton() {
+  Widget _buildEmptyState() {
     return Container(
       width: double.infinity,
-      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 38),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _WishlistTokens.surfaceLowest,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF0F9D94), width: 1.2),
+        border: Border.all(
+          color: _WishlistTokens.outlineVariant.withValues(alpha: 0.6),
+        ),
       ),
-      child: InkWell(
-        onTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Comparing saved resorts...')),
-          );
-        },
-        borderRadius: BorderRadius.circular(16),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.swap_vert_rounded,
-              color: Color(0xFF0F9D94),
-              size: 20,
+      child: Column(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: const BoxDecoration(
+              color: _WishlistTokens.surfaceContainer,
+              shape: BoxShape.circle,
             ),
-            const SizedBox(width: 8),
-            Text(
-              'Compare Resorts',
-              style: GoogleFonts.inter(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: const Color(0xFF0F9D94),
+            child: const Icon(
+              Icons.favorite_border_rounded,
+              size: 26,
+              color: _WishlistTokens.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'No saved resorts yet',
+            style: GoogleFonts.redHatDisplay(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: _WishlistTokens.onSurface,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Tap the heart icon on any resort to save it here for later.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.commissioner(
+              fontSize: 13,
+              color: _WishlistTokens.onSurfaceVariant,
+            ),
+          ),
+          if (widget.onExplore != null) ...[
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: widget.onExplore,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _WishlistTokens.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                'Explore Resorts',
+                style: GoogleFonts.commissioner(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
-        ),
+        ],
       ),
     );
   }

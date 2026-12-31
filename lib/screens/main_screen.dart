@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/favorites_manager.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
 import 'login_screen.dart';
@@ -33,18 +34,31 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   late int _selectedIndex;
+  int _wishlistCount = 0;
 
   @override
   void initState() {
     super.initState();
     _selectedIndex = widget.initialTab;
+    _loadWishlistCount();
+  }
+
+  Future<void> _loadWishlistCount() async {
+    final favs = await FavoritesManager.getFavorites();
+    if (!mounted) return;
+    setState(() {
+      _wishlistCount = favs.length;
+    });
   }
 
   Widget _buildCurrentScreen() {
     if (widget.userRole == '4') {
       switch (_selectedIndex) {
         case 0:
-          return HomeScreen(userName: widget.userName);
+          return HomeScreen(
+            userName: widget.userName,
+            onFavoritesChanged: _loadWishlistCount,
+          );
         case 1:
           return const TicketScannerTab();
         case 2:
@@ -56,18 +70,30 @@ class _MainScreenState extends State<MainScreen> {
             userRole: widget.userRole,
           );
         default:
-          return HomeScreen(userName: widget.userName);
+          return HomeScreen(
+            userName: widget.userName,
+            onFavoritesChanged: _loadWishlistCount,
+          );
       }
     } else {
       switch (_selectedIndex) {
         case 0:
-          return HomeScreen(userName: widget.userName);
+          return HomeScreen(
+            userName: widget.userName,
+            onViewAll: () => setState(() => _selectedIndex = 1),
+            onFavoritesChanged: _loadWishlistCount,
+          );
         case 1:
           return ExploreTab(userName: widget.userName);
         case 2:
           return BookingsTab(userName: widget.userName);
         case 3:
-          return WishlistTab(userName: widget.userName);
+          return WishlistTab(
+            userName: widget.userName,
+            onBack: () => setState(() => _selectedIndex = 0),
+            onExplore: () => setState(() => _selectedIndex = 1),
+            onFavoritesChanged: _loadWishlistCount,
+          );
         case 4:
           return ProfileScreen(
             userId: widget.userId,
@@ -77,7 +103,11 @@ class _MainScreenState extends State<MainScreen> {
             userRole: widget.userRole,
           );
         default:
-          return HomeScreen(userName: widget.userName);
+          return HomeScreen(
+            userName: widget.userName,
+            onViewAll: () => setState(() => _selectedIndex = 1),
+            onFavoritesChanged: _loadWishlistCount,
+          );
       }
     }
   }
@@ -150,8 +180,8 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   List<Widget> _buildBottomNavItems() {
-    final activeColor = const Color(0xFF0F9D94);
-    final inactiveColor = const Color(0xFF6F8D8B);
+    const activeColor = Color(0xFF005F57);
+    const inactiveColor = Color(0xFF3E4947);
     
     if (widget.userRole == '4') {
       final List<Map<String, dynamic>> items = [
@@ -170,7 +200,7 @@ class _MainScreenState extends State<MainScreen> {
         {'icon': Icons.home_outlined, 'activeIcon': Icons.home, 'label': 'Home'},
         {'icon': Icons.explore_outlined, 'activeIcon': Icons.explore, 'label': 'Explore'},
         {'icon': Icons.calendar_today_outlined, 'activeIcon': Icons.calendar_today, 'label': 'Bookings'},
-        {'icon': Icons.favorite_border, 'activeIcon': Icons.favorite, 'label': 'Wishlist', 'badge': 2},
+        {'icon': Icons.favorite_border, 'activeIcon': Icons.favorite, 'label': 'Wishlist', 'badge': _wishlistCount},
         {'icon': Icons.person_outline, 'activeIcon': Icons.person, 'label': 'Profile'},
       ];
       return items.asMap().entries.map((entry) {
@@ -186,13 +216,13 @@ class _MainScreenState extends State<MainScreen> {
     Widget iconWidget = Icon(
       isSelected ? item['activeIcon'] : item['icon'],
       color: isSelected ? activeColor : inactiveColor,
-      size: 24,
+      size: 22,
     );
     
     if (item['badge'] != null && item['badge'] > 0) {
       iconWidget = Badge(
         label: Text('${item['badge']}', style: const TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.red,
+        backgroundColor: const Color(0xFFBA1A1A),
         child: iconWidget,
       );
     }
@@ -239,16 +269,14 @@ class _MainScreenState extends State<MainScreen> {
     return Scaffold(
       body: _buildCurrentScreen(),
       bottomNavigationBar: Container(
-        height: 75,
+        height: 70,
         decoration: BoxDecoration(
           color: Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 12,
-              offset: const Offset(0, -4),
+          border: Border(
+            top: BorderSide(
+              color: const Color(0xFFBDC9C6).withValues(alpha: 0.6),
             ),
-          ],
+          ),
         ),
         child: SafeArea(
           child: Row(
